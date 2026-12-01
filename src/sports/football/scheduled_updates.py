@@ -161,6 +161,8 @@ def run_scheduled_expected_points_update(
 
 
 def _positive_int(value: Any, name: str) -> int:
+    if isinstance(value, bool) or (isinstance(value, float) and not value.is_integer()):
+        raise ValueError(f"Scheduled update {name} must be an integer")
     try:
         parsed = int(value)
     except (TypeError, ValueError) as exc:

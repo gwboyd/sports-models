@@ -16,6 +16,12 @@ def scheduled_event(**overrides):
     return event
 
 
+@pytest.mark.parametrize("week", [True, 1.5])
+def test_invalid_week_is_rejected_before_plan_lookup(week):
+    with pytest.raises(ValueError, match="week must be an integer"):
+        scheduled_updates.run_scheduled_expected_points_update(scheduled_event(week=week))
+
+
 def test_scheduled_update_runs_explicit_plan_without_http(monkeypatch):
     observed = {}
     monkeypatch.setattr(scheduled_updates, "is_aws_lambda_runtime", lambda: False)

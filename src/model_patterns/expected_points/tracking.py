@@ -402,10 +402,15 @@ def grade_completed_picks(
     picks = _normalize_keys(existing_picks)
     results = _normalize_keys(existing_results)
     score_frame = _normalize_keys(scores[["game_id", "home_score", "away_score"]])
-    completed_ids = set(score_frame.dropna(subset=["home_score", "away_score"])["game_id"])
-    result_ids = set(results["game_id"]) if not results.empty else set()
-    pending = picks[picks["game_id"].isin(completed_ids - result_ids)].copy()
+    completed = score_frame.dropna(subset=["home_score", "away_score"])
+    pending = picks.loc[picks["game_id"].isin(completed["game_id"])]
+    if not results.empty:
+        # Stored results identify a pick by its saved slate as well as its game.
+        # Older caller-supplied result frames contain only the game identifier.
+        keys = ["year_week", "game_id"] if "year_week" in results else ["game_id"]
+        already_graded = pending.set_index(keys).index.isin(results.set_index(keys).index)
+        pending = pending.loc[~already_graded]
     if pending.empty:
         return pd.DataFrame(columns=RESULT_COLUMNS)
-    pending = pending.merge(score_frame, on="game_id", how="inner")
+    pending = pending.merge(completed, on="game_id", how="inner")
     return calculate_wins(pending)

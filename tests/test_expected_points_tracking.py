@@ -326,3 +326,21 @@ def test_grade_completed_picks_only_returns_ungraded_games():
     assert graded["game_id"].tolist() == ["2"]
     assert graded.iloc[0]["true_spread"] == -3
     assert len(build_result_records(graded)) == 1
+
+
+def test_grade_rescheduled_pick_uses_saved_slate_and_completed_score():
+    first = dict(pick("moved"), model_version="1.0")
+    later = dict(first, week=2, year_week="2026_2", model_version="2.0")
+    scores = pd.DataFrame([
+        {"game_id": "moved", "home_score": None, "away_score": None},
+        {"game_id": "moved", "home_score": 28, "away_score": 21},
+    ])
+    graded = grade_completed_picks(
+        pd.DataFrame([first, later]),
+        pd.DataFrame([{"year_week": "2026_1", "game_id": "moved"}]),
+        scores,
+    )
+    records = build_result_records(graded)
+    assert [(row["year_week"], row["model_version"], row["home_score"]) for row in records] == [
+        ("2026_2", "2.0", 28)
+    ]

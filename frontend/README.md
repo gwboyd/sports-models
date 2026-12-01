@@ -10,7 +10,7 @@ Install dependencies:
 npm install
 ```
 
-Create `frontend/.env` (or `.env.local`):
+From `frontend/`, copy `.env.example` to `.env` or `.env.local`. The local defaults are
 
 ```shell
 ENDPOINT=http://127.0.0.1:3000
@@ -102,7 +102,7 @@ separate compact tag for each qualifying market.
 When a current-slate game has a graded result, every presentation of its individual market pick uses a green win or
 red loss outline. Standard picks remain unfilled, while locks add a light matching fill and retain a lock label.
 Pushes use the same outlined-versus-filled distinction in neutral colors, and expanded model details state outcomes
-in text. Results are matched to current picks by `year_week` and `game_id`.
+in text as “Pick won,” “Pick lost,” or “Pick pushed.” Results are matched to current picks by `year_week` and `game_id`.
 Graded cards replace their now-obsolete kickoff label with a compact `Final` status and the away/home final score.
 This applies to favorites, lock cards, mobile game cards, and the desktop game-status column.
 Current-picks pages treat results as supplemental data, so they still render ungraded picks if that request temporarily
@@ -123,7 +123,8 @@ that list to the top whenever the query changes. Mobile sheets lock the document
 follow the browser's visual viewport, keeping filtered results above the iOS software keyboard.
 Dialogs move focus to their search field, contain Tab/Shift+Tab navigation, close with Escape, and restore focus to
 the opener. Section labels reference their visible headings. The NBA table supports keyboard sorting with announced
-sort direction; its bankroll accepts only finite, nonnegative numbers and preserves other URL parameters.
+sort direction. The bankroll field supports typing decimal amounts, retains the entered precision in shareable URLs,
+and preserves unrelated URL parameters. Invalid or negative URL amounts size bets using a zero bankroll.
 
 Team metadata is generated into `app/generated/cfb-teams.json` and `app/generated/nfl-teams.json`; the shared resolver
 in `app/lib/team-data.ts` consumes those files at build time. Logo images are cached under
@@ -200,7 +201,7 @@ npm run lint
 npm run test
 ```
 
-Browser tests use a local mock API:
+Browser tests use a local mock API and block browser requests to external hosts, including live chart images:
 
 ```shell
 npx playwright install
@@ -212,7 +213,8 @@ npm run test:e2e
 Keep `frontend` as the Vercel project root and allow Vercel to detect Next.js. Set
 `ENDPOINT` and `AUTHORIZATION_TOKEN` in both Preview and Production environments.
 NFL, CFB, and NBA pages render at request time while their backend data is cached for
-five minutes. This keeps deployments independent of backend availability.
+five minutes. The production build also bundles Inter from the locked Fontsource package, so compilation needs no
+model API or font service.
 
 The football games pages fetch the current slate and supplemental results. Their results routes handle a missing
 result set as an empty state, allowing the first season to launch before graded data exists.

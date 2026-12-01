@@ -84,21 +84,27 @@ function CompactLockBadge() {
   return <span className="rounded bg-[var(--lock-soft)] px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[var(--lock)]">Lock</span>;
 }
 
+const outcomeLabels: Record<MarketOutcome, string> = {
+  win: "Pick won",
+  loss: "Pick lost",
+  push: "Pick pushed",
+};
+
 function MarketResultLine({ game, result, market, league }: { game: ExpectedPointsPick; result?: GameResult; market: FootballMarket; league: FootballLeague }) {
-  if (!result) return null;
   const outcome = marketOutcome(result, market);
+  if (!result || !outcome) return null;
   const classes = outcome === "win"
     ? "text-[var(--success)]"
     : outcome === "loss"
       ? "text-[var(--danger)]"
       : "text-slate-700";
-  const spokenOutcome = outcome === "win" ? "Pick won." : outcome === "loss" ? "Pick lost." : "Pick pushed.";
-  return <span data-market-result={market} className={`numbers-tabular block text-[11px] font-semibold leading-4 ${classes}`}><span className="sr-only">{spokenOutcome} </span>{marketFinalResultLabel(game, result, market, league)}</span>;
+  return <span data-market-result={market} className={`numbers-tabular block text-[11px] font-semibold leading-4 ${classes}`}><span className="sr-only">{outcomeLabels[outcome]}. </span>{marketFinalResultLabel(game, result, market, league)}</span>;
 }
 
-function MarketDetails({ game, result, market, league, descriptiveLabels = false, showPick = true, showStatus = true }: { game: ExpectedPointsPick; result?: GameResult; market: FootballMarket; league: FootballLeague; descriptiveLabels?: boolean; showPick?: boolean; showStatus?: boolean }) {
+function MarketDetails({ game, result, market, descriptiveLabels = false, showPick = true, showStatus = true }: { game: ExpectedPointsPick; result?: GameResult; market: FootballMarket; descriptiveLabels?: boolean; showPick?: boolean; showStatus?: boolean }) {
   const probability = market === "spread" ? game.spread_win_prob : game.total_win_prob;
   const locked = market === "spread" ? Boolean(game.spread_lock) : Boolean(game.total_lock);
+  const outcome = marketOutcome(result, market);
   const modelLabel = descriptiveLabels ? `Model ${market} prediction` : "Model";
   const probabilityLabel = descriptiveLabels ? `${market === "spread" ? "Spread" : "Total"} win probability` : "Pick win probability";
   return (
@@ -106,7 +112,7 @@ function MarketDetails({ game, result, market, league, descriptiveLabels = false
       {showPick ? <div className="flex justify-between gap-3"><span className="text-[var(--muted)]">Pick</span><strong>{market === "spread" ? spreadPickLabel(game) : totalPickLabel(game)}</strong></div> : null}
       <div className="flex justify-between gap-3"><span className="text-[var(--muted)]">{modelLabel}</span><strong>{market === "spread" ? spreadModelLabel(game) : game.total_pred.toFixed(1)}</strong></div>
       <div className="flex justify-between gap-3"><span className="text-[var(--muted)]">{probabilityLabel}</span><strong className="numbers-tabular">{displayProbability(probability)}</strong></div>
-      {showStatus ? <div className="flex justify-between gap-3"><span className="text-[var(--muted)]">{result ? "Result" : "Status"}</span>{result ? <strong className="numbers-tabular">{marketFinalResultLabel(game, result, market, league)}</strong> : <strong className={locked ? "text-[var(--warning)]" : "text-slate-600"}>{locked ? "Lock" : "Standard pick"}</strong>}</div> : null}
+      {showStatus ? <div className="flex justify-between gap-3"><span className="text-[var(--muted)]">{outcome ? "Result" : "Status"}</span>{outcome ? <strong>{outcomeLabels[outcome]}</strong> : <strong className={locked ? "text-[var(--warning)]" : "text-slate-600"}>{locked ? "Lock" : "Standard pick"}</strong>}</div> : null}
     </div>
   );
 }
@@ -150,7 +156,7 @@ function FavoriteGameCard({ game, result, league, timeZone }: { game: ExpectedPo
           <MarketResultLine game={game} result={result} market="total" league={league} />
         </div>
       </div>
-      {!result ? <><p className="mt-2.5 border-y border-slate-100 py-2 text-sm text-[var(--muted)]">Model score · <span className="font-medium text-[var(--ink)]">{predictedScoreLabel(game)}</span></p><div className="mt-2.5 grid gap-3 sm:grid-cols-2"><MarketDetails game={game} market="spread" league={league} descriptiveLabels showPick={false} showStatus={false} /><MarketDetails game={game} market="total" league={league} descriptiveLabels showPick={false} showStatus={false} /></div></> : null}
+      {!result ? <><p className="mt-2.5 border-y border-slate-100 py-2 text-sm text-[var(--muted)]">Model score · <span className="font-medium text-[var(--ink)]">{predictedScoreLabel(game)}</span></p><div className="mt-2.5 grid gap-3 sm:grid-cols-2"><MarketDetails game={game} market="spread" descriptiveLabels showPick={false} showStatus={false} /><MarketDetails game={game} market="total" descriptiveLabels showPick={false} showStatus={false} /></div></> : null}
     </article>
   );
 }
@@ -195,7 +201,7 @@ function GameMobileCard({ game, result, league, highlighted, timeZone }: { game:
         </summary>
         <div className="border-t border-[var(--border)] px-3 pb-3 pt-2.5">
           <p className="mb-4 text-sm text-[var(--muted)]">Predicted score · <span className="font-medium text-[var(--ink)]">{predictedScoreLabel(game)}</span></p>
-          <div className="grid gap-4 sm:grid-cols-2"><MarketDetails game={game} result={result} market="spread" league={league} /><MarketDetails game={game} result={result} market="total" league={league} /></div>
+          <div className="grid gap-4 sm:grid-cols-2"><MarketDetails game={game} result={result} market="spread" /><MarketDetails game={game} result={result} market="total" /></div>
         </div>
       </details>
     </article>
@@ -211,7 +217,7 @@ function DesktopMarketCell({ game, result, market, league }: { game: ExpectedPoi
       <span><span className="block font-semibold text-[var(--ink)]">{label}</span><MarketResultLine game={game} result={result} market={market} league={league} /></span>
       {locked ? <span className="rounded-md bg-[var(--lock-soft)] px-1.5 py-0.5 text-[10px] font-bold uppercase text-[var(--lock)]">Lock</span> : null}
       <div className="pointer-events-none absolute left-1/2 top-[calc(100%+8px)] z-30 hidden w-64 -translate-x-1/2 rounded-lg border border-slate-200 bg-white p-3.5 text-left shadow-lg group-hover:block group-focus:block">
-        <MarketDetails game={game} result={result} market={market} league={league} />
+        <MarketDetails game={game} result={result} market={market} />
       </div>
     </div>
   );

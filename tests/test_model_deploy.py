@@ -602,6 +602,13 @@ def test_source_change_during_build_prevents_aws_deploy(monkeypatch):
     assert calls == [['sam', 'build']]
 
 
+@pytest.mark.parametrize("value", ["  ", "replace_me"])
+def test_deploy_rejects_unconfigured_api_key(monkeypatch, value):
+    monkeypatch.setenv("ADMIN_API_KEY", value)
+    with pytest.raises(RuntimeError, match="ADMIN_API_KEY"):
+        deploy_models._deployment_secret_parameters()
+
+
 def test_sam_receives_both_confirmed_versions_and_source(monkeypatch):
     commands = []
     monkeypatch.setattr(deploy_models, '_ensure_clean_tree', lambda: None)

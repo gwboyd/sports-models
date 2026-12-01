@@ -255,11 +255,8 @@ def _resolve_reference(reference: str, league: ExpectedPointsLeague) -> tuple[st
                              cwd=ROOT, check=True, capture_output=True, text=True).stdout.strip()
         return sha, reference
     if reference == "deployed" or reference.startswith("version:"):
-        from dotenv import load_dotenv
-
         from src.utils.db.sports_models_db import get_expected_points_recipe_source
 
-        load_dotenv(ROOT / ".env")
         version = reference.removeprefix("version:") if reference.startswith("version:") else None
         resolved = get_expected_points_recipe_source(league, version=version)
         if not resolved or not resolved.get("source_git_sha"):

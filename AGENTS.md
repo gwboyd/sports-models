@@ -22,7 +22,7 @@ newer deployment.
 - `scripts/backtest_expected_points.py`: Read-only NFL/CFB weekly walk-forward runner and baseline comparator.
 - `scripts/deploy_models.py`: Local release preparation, clean-main deployment, and registration recovery.
 - `model-versions.json`: Committed intended NFL/CFB versions; actual deployment/live status remains in Supabase.
-- `python/`: Vendored Python packages for Lambda packaging/layer-style usage.
+- `python/`: Historical vendored layer packages. The current Lambda image installs its dependencies from `requirements.txt`.
 - `main.py`: FastAPI app entrypoint, auth/permissions, router mounting, and Mangum handler.
 - `template.yaml`: AWS SAM template for the Lambda function and API event wiring.
 - `Dockerfile`: Lambda-compatible container image build definition.
@@ -36,7 +36,6 @@ brew install uv
 uv venv
 source .venv/bin/activate
 brew install libomp
-brew install python-certifi
 uv pip install -r requirements-dev.txt
 uv pip check
 ```
@@ -103,9 +102,10 @@ Scheduler jobs; the training Lambda executes their notebooks via the shared runt
 current picks, and newly graded results in one transaction so a failed run cannot partially commit. For a scheduled
 run, that same transaction links `scheduled_model_updates.update_id` to the model-specific update-history row and
 marks the plan completed. Initial Postgres connection failures use three attempts with a five-second libpq connection timeout per attempt
-in `src/utils/postgres.py`; this does not impose a query timeout. Load `.env` before importing database configuration.
-Missing or blank API keys disable only those credentials, and protected routes reject unconfigured keys outside
-`LOCALHOST=True`. Public database error responses remain generic; exception details belong in server logs.
+in `src/utils/postgres.py`; this does not impose a query timeout. Load the checkout’s own root `.env` before importing database configuration. Keep ancestor environment files
+out of worktree configuration.
+Missing, blank, and legacy `replace_me` API keys disable those credentials. Keep the `LOCALHOST=True`
+authentication bypass limited to local development and SAM emulation. Public database error responses remain generic; exception details belong in server logs.
 
 EventBridge invokes a 512 MB coordinator Lambda at 4:45 AM and noon Eastern. Its separate image command runs
 `src/sports/football/schedule_coordinator.py` from the same repository image without importing the FastAPI handler.
@@ -230,7 +230,7 @@ state and plans but never picks, update history, or grading rows. Runtime origin
 markers while explicitly excluding `AWS_SAM_LOCAL`; `client_name` is audit metadata, not authority.
 Local API and SAM-local update requests return `403` and cannot schedule production work. HTTP updates no longer
 accept season/week or `allow_non_aws_write`; explicit parameters remain internal notebook-runner inputs. Notebooks default to
-`client_name="notebook"` and `allow_non_aws_write=False`; enabling the flag requires the exact interactive
+`client_name="notebook"` and `allow_non_aws_write=False`; enabling the flag for any client name requires the exact interactive
 `WRITE <LEAGUE> <VERSION>` confirmation. The shared database writer must retain its defensive non-AWS authorization
 check. CFB eligibility is explicit:
 at least one participant must be FBS and at least one real sportsbook must supply each of the current spread and total;
@@ -528,7 +528,8 @@ Completed picks are graded during prediction updates or by a separate `grading` 
 has stopped. `grade_saved_picks.py` runs only in the deployed trainer, uses final scores at least eight hours
 after kickoff, preserves pick versions and write times, and atomically links its result-only update row.
 Pending started picks keep coordinator checks active. Result-only transactions must not mark a recipe live; only
-publishing picks sets `first_pick_at`. The coordinator never writes grading rows. Automatic schedule expiry is a
+publishing a pick from that release sets `first_pick_at`. Match rescheduled games to their saved slate by game ID.
+The coordinator checks the deployed Lambda runtime before opening clients or reconciling plans. Automatic schedule expiry is a
 conditional database transition after three hours, protecting claims newer than thirty minutes and completed runs.
 
 EventBridge Scheduler is at-least-once. Stable schedule/run identities, the `scheduled_model_updates` atomic claim,
@@ -616,9 +617,17 @@ canonical backtesting guide's training-history section for parameters and artifa
 
 ## Audit follow-up maintenance
 
+- Scheduled event weeks and seasons accept positive integers. Reject fractional or boolean values before claiming a plan.
+- Keep root-level local files outside the Lambda build context. Update `.dockerignore` when a new
+  root input, notebook, or archived dataset is needed at runtime.
+- Validate NBA uploads atomically. Invalid dates, duplicate date/player pairs, and non-finite numeric values
+  return 422 and preserve the existing rows.
+
 - Results reads accept `latest`, `season`, and `week` filters. Current-slate pages request only the latest week;
   server fetches time out after 20 seconds, or five seconds for supplemental results. Favorites fall back to
-  browser memory on localStorage failures and disclose their reload lifetime.
+  browser memory on localStorage failures and disclose their reload lifetime. Keep NBA bankroll entry editable at
+  each decimal keystroke while using a finite nonnegative number for stake calculations. Keep frontend browser
+  tests on the loopback mock services, including when a route references an externally hosted chart.
 - All sports-models tables have RLS enabled; schema/table/sequence privileges are revoked from `public`, `anon`,
   and `authenticated`. No browser-role policies are intended for this backend-only schema. The guarded
   transactional writer is the only public expected-points writer; standalone write/delete helpers are retired.

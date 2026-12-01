@@ -65,10 +65,11 @@ generic `(model_key, update_id)` fields to the persisted NFL update row in the s
 Gateway request or API key is involved. With no published future game, weekly schedule-feed checks create no training
 run. Once next-season games are published outside the four-day horizon, one weekly offseason training run is created;
 inside four days, active cadence replaces it. When ordinary training has stopped, a separate `grading` schedule
-sends the deployed trainer to grade completed saved picks without refitting or replacing them. It requires final
-scores and at least eight hours after kickoff, preserves pick versions, and links the result transaction to its
-plan. The coordinator keeps checking pending started picks and never writes grading rows itself. Automatic
-plan expiry waits three hours and uses an atomic SQL condition that protects recent claims and completed runs.
+sends the trainer to read picks and results for the saved season and week. It matches final scores by game ID
+even if a postponed game moved to a later week. At least eight hours must have elapsed since kickoff. Grading
+preserves pick versions and links the result transaction to its plan. The coordinator keeps checking pending
+started picks. Local and SAM-local coordinator invocations stop before accessing AWS or the database.
+Automatic plan expiry waits three hours and uses an atomic SQL condition that protects recent claims and completed runs.
 
 An existing prediction is locked 30 minutes before kickoff and preserved by later update runs. A game is removed from
 the live prediction slate entirely once kickoff is reached.

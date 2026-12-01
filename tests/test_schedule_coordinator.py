@@ -542,19 +542,19 @@ def test_nfl_schedule_fetch_is_fresh_bounded_and_restores_config(monkeypatch, fa
 def test_final_slate_gets_grading_plan_after_availability_without_future_games():
     league = ExpectedPointsLeague.NFL
     kickoff = datetime(2026, 1, 5, 3, tzinfo=UTC)
-    finished = replace(game(league, kickoff, season=2025, week=18, completed=True), game_id="final")
+    finished = replace(game(league, kickoff, season=2025, week=19, completed=True), game_id="final")
     plan = schedule_coordinator.build_grading_plan(
-        league, games=[finished], pending_ids={"final"}, now=kickoff + timedelta(hours=6),
+        league, games=[finished], pending_picks=[pick(2025, 18, "final")], now=kickoff + timedelta(hours=6),
     )
     assert plan.window_key == "grading"
     assert plan.scheduled_for == kickoff + timedelta(hours=8)
     assert plan.payload()["grading_only"] is True
     assert (plan.season, plan.week) == (2025, 18)
     assert schedule_coordinator.build_grading_plan(
-        league, games=[finished], pending_ids=set(), now=kickoff + timedelta(days=1),
+        league, games=[finished], pending_picks=[], now=kickoff + timedelta(days=1),
     ) is None
     assert schedule_coordinator.build_grading_plan(
-        league, games=[replace(finished, completed=False)], pending_ids={"final"}, now=kickoff,
+        league, games=[replace(finished, completed=False)], pending_picks=[pick(2025, 18, "final")], now=kickoff,
     ) is None
 
 
@@ -567,7 +567,22 @@ def test_pending_grading_prevents_weekly_offseason_sleep(monkeypatch):
     assert observed["next_check_at"] == now + timedelta(hours=6)
 
 
+@pytest.mark.parametrize("sam", [False, True])
+def test_coordinator_refuses_local_execution_before_configuration_or_io(monkeypatch, sam):
+    monkeypatch.delenv("AWS_LAMBDA_FUNCTION_NAME", raising=False)
+    monkeypatch.delenv("AWS_SAM_LOCAL", raising=False)
+    if sam:
+        monkeypatch.setenv("AWS_LAMBDA_FUNCTION_NAME", "schedule-coordinator")
+        monkeypatch.setenv("AWS_SAM_LOCAL", "true")
+    monkeypatch.setattr(schedule_coordinator, "scheduler_configuration",
+                        lambda: pytest.fail("Local callers must stop before configuration or I/O"))
+    with pytest.raises(PermissionError, match="deployed AWS coordinator"):
+        schedule_coordinator.handler({"job": schedule_coordinator.COORDINATOR_JOB}, None)
+
+
 def test_coordinator_schedules_final_grading_and_keeps_checking(monkeypatch):
+    monkeypatch.setenv("AWS_LAMBDA_FUNCTION_NAME", "schedule-coordinator")
+    monkeypatch.delenv("AWS_SAM_LOCAL", raising=False)
     now = datetime.now(UTC)
     monkeypatch.setattr(schedule_coordinator, "scheduler_configuration", lambda: {})
     monkeypatch.setattr(schedule_coordinator.boto3, "client", lambda *_: object())

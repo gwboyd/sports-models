@@ -367,7 +367,9 @@ def run_walk_forward(
                 )
         if cached is not None:
             training_path = prediction_path.with_suffix(".lock-training.parquet")
-            if metadata.get("lock_training_sha256") and training_path.exists():
+            if metadata.get("lock_training_sha256"):
+                if not training_path.is_file():
+                    raise ValueError(f"Missing Lock training cache: {training_path}")
                 if hashlib.sha256(training_path.read_bytes()).hexdigest() != metadata["lock_training_sha256"]:
                     raise ValueError(f"Corrupted Lock training cache: {training_path}")
                 lock_training_frames.append(_restore_json_columns(

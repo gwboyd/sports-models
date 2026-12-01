@@ -17,6 +17,7 @@ from botocore.exceptions import ClientError
 
 from src.model_patterns.expected_points.types import ExpectedPointsLeague
 from src.model_patterns.expected_points.versioning import ModelKey
+from src.model_patterns.expected_points.write_policy import is_aws_lambda_runtime
 from src.sports.football.cfb.expected_points.cfbd_client import CFBDClient
 from src.sports.football.update_timing import DELIVERY_EXPIRY, STALE_CLAIM_AGE
 from src.utils.db.sports_models_db import (
@@ -120,6 +121,8 @@ def handler(event: Mapping[str, Any], context: Any) -> dict[str, Any]:
 
     if event.get("job") != COORDINATOR_JOB:
         raise ValueError(f"Unsupported coordinator job: {event.get('job')!r}")
+    if not is_aws_lambda_runtime():
+        raise PermissionError("Schedule reconciliation requires the deployed AWS coordinator")
     configuration = scheduler_configuration()
     scheduler_client = boto3.client("scheduler")
     now = datetime.now(UTC)
@@ -149,16 +152,16 @@ def handler(event: Mapping[str, Any], context: Any) -> dict[str, Any]:
             )
             desired = build_update_plans(week_plan, now=now) if week_plan else []
             results = get_expected_points_results(league, latest=True) if picks else []
-            pending_ids = {str(pick["game_id"]) for pick in picks} - {
-                str(result["game_id"]) for result in results
-            }
+            graded_ids = {str(result["game_id"]) for result in results}
+            pending_picks = [pick for pick in picks if str(pick["game_id"]) not in graded_ids]
+            pending_ids = {str(pick["game_id"]) for pick in pending_picks}
             pending_started = any(
                 game.game_id in pending_ids and game.kickoff <= now for game in games
             )
             # Normal training already grades saved picks. Once that cadence stops,
             # keep a small result-only job alive through the end of the season.
             if not desired or (week_plan and week_plan.cadence == "offseason"):
-                grading = build_grading_plan(league, games=games, pending_ids=pending_ids, now=now)
+                grading = build_grading_plan(league, games=games, pending_picks=pending_picks, now=now)
                 if grading:
                     desired.append(grading)
             result = reconcile_update_schedules(
@@ -343,17 +346,20 @@ def build_grading_plan(
     league: ExpectedPointsLeague,
     *,
     games: Sequence[ScheduledGame],
-    pending_ids: set[str],
+    pending_picks: Sequence[Mapping[str, Any]],
     now: datetime,
 ) -> ScheduledUpdatePlan | None:
-    completed = [game for game in games if game.league is league
+    # The latest-picks view supplies one saved slate. A postponed game's feed
+    # week may change after publication, while its saved pick keeps its week.
+    saved_week = _latest_pick_week(pending_picks)
+    if saved_week is None:
+        return None
+    season, week = saved_week
+    pending_ids = {str(pick["game_id"]) for pick in pending_picks}
+    completed = [game for game in games if game.league is league and game.season == season
                  and game.game_id in pending_ids and game.completed]
     if not completed:
         return None
-    # A registered grading run covers one saved slate, with a new daily key
-    # available if final scores arrive after the previous attempt.
-    season, week = max((game.season, game.week) for game in completed)
-    completed = [game for game in completed if (game.season, game.week) == (season, week)]
     scheduled_for = max(_aware(now) + PLANNER_LEAD,
                         max(game.kickoff for game in completed) + timedelta(hours=8))
     return _make_plan(

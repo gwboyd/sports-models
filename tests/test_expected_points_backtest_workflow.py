@@ -65,6 +65,25 @@ def test_preflight_allows_feature_changes_but_rejects_changed_outcomes():
         preflight_frames(baseline, candidate, BacktestSpec(profile="quick"))
 
 
+def test_preflight_pairs_legacy_market_lines_with_consensus():
+    from src.model_patterns.expected_points.backtesting import source_bundle_fingerprint
+
+    baseline = frame()
+    candidate = baseline.assign(
+        spread_reference_line=baseline.spread_line,
+        total_reference_line=baseline.total_line,
+        spread_line=-2.5,
+    )
+    spec = BacktestSpec(profile="quick")
+    report = preflight_frames(baseline, candidate, spec)
+    assert not report["training_history_differs"]
+    assert report["baseline_source_fingerprint"] == source_bundle_fingerprint(baseline)
+    assert report["candidate_source_fingerprint"] == source_bundle_fingerprint(candidate)
+    candidate.loc[2, "spread_reference_line"] = -1.5
+    with pytest.raises(ValueError, match="spread_line.*2025a"):
+        preflight_frames(baseline, candidate, spec)
+
+
 def test_preflight_allows_different_earlier_history_without_intersecting_evaluation():
     baseline = frame()
     older = baseline.iloc[:1].assign(game_id='2018a', season=2018, date_time='2018-09-01-13:00')

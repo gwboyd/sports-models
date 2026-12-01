@@ -15,13 +15,22 @@ def test_grading_only_writes_completed_available_results_and_preserves_pick_vers
     rows = [dict(pick(key), model_version="1.0", home_conference="SEC", away_conference="ACC")
             for key in ["final", "unfinished", "too-recent", "already-graded"]]
     base = ScheduledGame(league, 2026, 1, now - timedelta(hours=9), True, "final", 28, 20)
-    games = [base, replace(base, game_id="unfinished", completed=False),
+    games = [replace(base, week=2), replace(base, game_id="unfinished", completed=False),
              replace(base, game_id="too-recent", kickoff=now - timedelta(hours=7)),
              replace(base, game_id="already-graded")]
     monkeypatch.setattr(grading, "is_aws_lambda_runtime", lambda: True)
     monkeypatch.setenv(f"{league.value.upper()}_EXPECTED_POINTS_VERSION", "2.2")
-    monkeypatch.setattr(grading, "get_expected_points_picks", lambda *_: rows)
-    monkeypatch.setattr(grading, "get_expected_points_results", lambda *_: [{"game_id": "already-graded"}])
+
+    def saved_picks(request_league, *, season, week):
+        assert (request_league, season, week) == (league, 2026, 1)
+        return rows
+
+    def saved_results(request_league, *, season, week):
+        assert (request_league, season, week) == (league, 2026, 1)
+        return [{"year_week": rows[0]["year_week"], "game_id": "already-graded"}]
+
+    monkeypatch.setattr(grading, "get_expected_points_picks", saved_picks)
+    monkeypatch.setattr(grading, "get_expected_points_results", saved_results)
     monkeypatch.setattr(grading, "load_schedule", lambda *_a, **_k: games)
     writes = []
     monkeypatch.setattr(grading, "write_expected_points_run", lambda *a, **kw: writes.append((a, kw)))

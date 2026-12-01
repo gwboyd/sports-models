@@ -12,9 +12,12 @@ The operational database schema is `sports_models`.
 
 Lambda images retain the CFB notebook's `games.csv` and `advanced_game_stats/` inputs. Other archived starter-pack
 datasets remain in the checkout but are excluded by `.dockerignore`, removing roughly 966 MiB of unused source data
-from the build context. Review those exclusions if a production workflow begins consuming another dataset.
+from the build context. The root build inputs are `main.py`, `requirements.txt`, the Dockerfile, and `src/`. Review the
+notebook and archive filters in `.dockerignore` when introducing another runtime input.
 The retired NBA training notebook is preserved under `archive/nba/` and excluded from deployment. Its original
 datasets are unavailable; use the maintained NBA read/upload API and frontend independently of that archive.
+NBA uploads replace all picks for the supplied dates in one transaction. Invalid dates, non-finite values, and
+duplicate player/date pairs return HTTP 422 and preserve the previous picks.
 
 ## Setup
 
@@ -28,11 +31,10 @@ uv venv
 source .venv/bin/activate
 ```
 
-Install system dependencies:
+On macOS, install the OpenMP runtime if it is missing. On a Studio with shared Homebrew, the administrator runs this command.
 
 ```shell
 brew install libomp
-brew install python-certifi
 ```
 
 Install runtime and local test dependencies:
@@ -43,7 +45,8 @@ uv pip check
 ```
 
 `requirements.txt` is the Lambda/runtime dependency set. `requirements-dev.txt` includes it and adds pinned local
-test dependencies; use the dev file for a reproducible contributor environment.
+test dependencies, including the tools used by the test suite. The project environment includes the pinned
+`certifi` certificate bundle.
 
 Create the backend env file:
 
@@ -68,10 +71,11 @@ For local development, also set:
 - `SUPABASE_SCHEMA=sports_models`
 
 Use the pooled Supabase Postgres connection string for `SUPABASE_DB_URL`.
-The app loads `.env` before importing database configuration. Missing or blank API keys disable that credential
-instead of preventing startup; protected routes still reject unconfigured keys when `LOCALHOST` is not `True`.
-Use distinct keys for different roles. `/health` remains available without API keys and does not check database health.
-`LOCALHOST=True` bypasses HTTP authentication for local development; the local servers bind to `127.0.0.1` by default.
+Python entrypoints load the checkout’s root `.env` before importing database configuration. A checkout without
+that file uses the process environment. Missing, blank, and legacy `replace_me` values disable the corresponding
+API credential. Deployment requires configured keys. Use distinct keys for different roles.
+`LOCALHOST=True` enables unauthenticated development on the loopback server and in SAM emulation.
+Deployed Lambda requires credentials on protected routes. The public `/health` endpoint reports process health.
 
 ## Database
 
@@ -110,7 +114,7 @@ Expected-points reads and writes are league-aware and centralized in
 results in one transaction. If any part fails, the transaction rolls back instead of leaving a partial run.
 `write_expected_points_run` is the single public expected-points writer; obsolete standalone write/delete helpers
 have been removed. Grading-only transactions can link a registered run without replacing picks or marking a new
-recipe live. Only a transaction that actually publishes picks sets a release's `first_pick_at`.
+recipe live. Only a transaction that publishes a pick attributed to that version sets the release's `first_pick_at`.
 Initial Postgres connection failures receive up to three attempts with a five-second libpq connection timeout per
 attempt and short backoffs. This is not a query timeout. API database failures log their exception on the server
 and return a generic error to clients.
@@ -194,9 +198,10 @@ For each update, the shared tracking workflow:
 
 Only the deployed AWS training Lambda writes automatically. HTTP update routes submit a current-slate refresh through
 EventBridge Scheduler; they never train in the HTTP invocation. Local API and SAM-local update requests return `403`
-and cannot create production schedules, even when AWS credentials are available. Interactive notebooks remain
+and cannot create production schedules, even when AWS credentials are available. The coordinator also checks the deployed
+runtime before opening its database or Scheduler client. Interactive notebooks remain
 read-only by default (`client_name="notebook"`, `allow_non_aws_write=False`). An intentional notebook write requires
-`allow_non_aws_write=True` and the exact `WRITE <LEAGUE> <VERSION>` confirmation; it uses the latest registered release.
+`allow_non_aws_write=True` and the exact `WRITE <LEAGUE> <VERSION>` confirmation for every client name and uses the latest registered release.
 Explicit season/week and non-AWS write options remain internal notebook-runner inputs, not HTTP request fields.
 
 ### On-demand updates
@@ -489,7 +494,7 @@ make sam-api
 
 That serves the API at `http://127.0.0.1:3001`.
 
-Frontend local testing notes live in [frontend/README.md](/Users/willboyd/Desktop/Repos/sports-models/frontend/README.md).
+Frontend local testing notes live in [frontend/README.md](frontend/README.md).
 
 ## Deploy
 
@@ -521,7 +526,7 @@ leave the versions unchanged and skip preparation when both drafts are empty. Re
 unpublished release is an exception: use the amendment workflow below without creating a new version.
 
 `model-versions.json` describes the prepared source, **not whether a release is deployed or live**. Supabase owns the
-actual deployment timestamp and canonical source SHA; `first_pick_at` marks the first successful AWS update. New
+actual deployment timestamp and canonical source SHA; `first_pick_at` marks the first AWS update that publishes a pick from that release. New
 release Markdown contains no deployment metadata. Existing archives through 2.0 retain their historical metadata.
 
 For any revision to prepared but unpublished notes, including wording-only edits, **reopen `UNRELEASED.md`**: copy the
@@ -636,7 +641,8 @@ next successful notebook run grades prior picks and atomically publishes its sla
 exist but its first kickoff is more than four days away, one weekly offseason training run is scheduled. Four days
 before kickoff, active cadence replaces the weekly offseason run. If ordinary training has stopped, completed,
 ungraded picks on the latest slate receive a `grading` schedule instead. The deployed trainer loads final scores,
-waits at least eight hours after kickoff, and grades the saved lines with their original versions without fitting
+waits at least eight hours after kickoff, and matches final scores by game ID even if the feed moves the game
+to a later week. It grades the original saved slate, lines, and versions without fitting
 or replacing predictions. A daily run identity permits another attempt when final data arrives later. Pending
 started picks keep coordinator checks active instead of sleeping for a week. Grading runs use
 `client_name='aws-scheduler-grading'` and link their update-history row in the same transaction as results.
@@ -671,7 +677,7 @@ overwritten by the coordinator. Manual submissions use the same three-hour bound
 For each model, an empty `UNRELEASED.md` means no unprepared changes; a new version can already be prepared in
 `model-versions.json` and `releases/vN.N.md`. A non-empty draft uses the documented Markdown sections and either prepares
 the next minor/major release or amends the same unpublished prepared version. Version rows may be deployed before they
-make picks; `first_pick_at` is set by the first successful AWS update and is the live-state marker. Existing records
+make picks; `first_pick_at` is set when AWS first publishes a pick from that release. Existing records
 are attributed to the `1.0` bootstrap baseline.
 
 After deploy, verify the API:

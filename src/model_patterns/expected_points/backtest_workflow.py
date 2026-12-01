@@ -14,6 +14,7 @@ from .backtesting import (
     BacktestRun,
     BacktestSpec,
     _periods,
+    frame_fingerprint,
     select_backtest_seasons,
     source_bundle_fingerprint,
     source_bundle_frame,
@@ -31,10 +32,17 @@ def historical_frame(frame: pd.DataFrame, through_season: int | None) -> pd.Data
     return result
 
 
+def _comparison_source(frame: pd.DataFrame) -> pd.DataFrame:
+    # Older recipes store the source market directly in *_line. The bundle
+    # selector gives consensus precedence over a recipe's executable quote.
+    return source_bundle_frame(frame).rename(columns={
+        "spread_reference_line": "spread_line", "total_reference_line": "total_line",
+    })
+
+
 def _source_difference(baseline: pd.DataFrame, candidate: pd.DataFrame) -> str:
-    left, right = source_bundle_frame(baseline), source_bundle_frame(candidate)
-    left = left.assign(game_id=left["game_id"].astype(str)).set_index("game_id")
-    right = right.assign(game_id=right["game_id"].astype(str)).set_index("game_id")
+    left = baseline.assign(game_id=baseline["game_id"].astype(str)).set_index("game_id")
+    right = candidate.assign(game_id=candidate["game_id"].astype(str)).set_index("game_id")
     only_left, only_right = left.index.difference(right.index), right.index.difference(left.index)
     common = left.index.intersection(right.index)
     differences = {}
@@ -68,10 +76,11 @@ def preflight_frames(baseline: pd.DataFrame, candidate: pd.DataFrame, spec: Back
     if seasons != select_backtest_seasons(candidate, spec):
         raise ValueError("Frame preflight failed: evaluated seasons differ")
     first_season = min(seasons)
-    left_eval = baseline.loc[baseline.season >= first_season]
-    right_eval = candidate.loc[candidate.season >= first_season]
-    left_eval_hash = source_bundle_fingerprint(left_eval)
-    right_eval_hash = source_bundle_fingerprint(right_eval)
+    left, right = _comparison_source(baseline), _comparison_source(candidate)
+    left_eval = left.loc[left.season >= first_season]
+    right_eval = right.loc[right.season >= first_season]
+    left_eval_hash = frame_fingerprint(left_eval)
+    right_eval_hash = frame_fingerprint(right_eval)
     if left_eval_hash != right_eval_hash:
         raise ValueError(
             "Frame preflight failed: game/outcome/market inputs differ. "
@@ -82,9 +91,9 @@ def preflight_frames(baseline: pd.DataFrame, candidate: pd.DataFrame, spec: Back
     left_ids, right_ids = set(baseline.game_id.astype(str)), set(candidate.game_id.astype(str))
     # Audit all shared history too: an older correction must not silently apply
     # to only one recipe. This is validation, never intersection of model inputs.
-    left_common = baseline.loc[baseline.game_id.astype(str).isin(right_ids)]
-    right_common = candidate.loc[candidate.game_id.astype(str).isin(left_ids)]
-    if source_bundle_fingerprint(left_common) != source_bundle_fingerprint(right_common):
+    left_common = left.loc[left.game_id.astype(str).isin(right_ids)]
+    right_common = right.loc[right.game_id.astype(str).isin(left_ids)]
+    if frame_fingerprint(left_common) != frame_fingerprint(right_common):
         raise ValueError("Frame preflight failed: shared historical game/outcome/market inputs differ. "
                          + _source_difference(left_common, right_common))
     first_kickoff = parse_eastern_kickoffs(left_eval.date_time).min()
@@ -98,7 +107,7 @@ def preflight_frames(baseline: pd.DataFrame, candidate: pd.DataFrame, spec: Back
     return {
         "status": "passed", "source_fingerprint": left_eval_hash,
         "baseline_source_fingerprint": left_hash, "candidate_source_fingerprint": right_hash,
-        "training_history_differs": left_hash != right_hash,
+        "training_history_differs": left_ids != right_ids,
         "baseline_rows": len(baseline), "candidate_rows": len(candidate),
         "evaluation_source_rows": len(left_eval),
         "baseline_training_seasons": baseline.loc[baseline.season < first_season].groupby('season').size().to_dict(),

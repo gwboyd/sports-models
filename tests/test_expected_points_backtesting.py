@@ -213,6 +213,27 @@ def test_cutoff_cache_reuses_rows_and_invalidates_after_history_correction(tmp_p
     assert third.cache_hits == 0
 
 
+def test_cutoff_cache_rejects_missing_declared_lock_training(tmp_path, monkeypatch):
+    monkeypatch.setattr(
+        "src.model_patterns.expected_points.backtesting.recipe_code_identity", lambda _league: "fixture",
+    )
+    def with_holdout(*args, **kwargs):
+        result = _fake_cutoff_run(*args, **kwargs)
+        result.eval_results = result.plays.copy()
+        return result
+
+    monkeypatch.setattr(
+        "src.model_patterns.expected_points.backtesting.run_expected_points_at_cutoff", with_holdout,
+    )
+    frame = _historical_frame()
+    recipe = TinyRecipe("1.0")
+    spec = BacktestSpec(profile="quick", cache_root=tmp_path)
+    assert run_walk_forward(frame, recipe, spec).lock_training is not None
+    next(tmp_path.rglob("*.lock-training.parquet")).unlink()
+    with pytest.raises(ValueError, match="Missing Lock training cache"):
+        run_walk_forward(frame, recipe, spec)
+
+
 def test_working_tree_cache_rolls_in_one_namespace(tmp_path, monkeypatch):
     monkeypatch.setattr(
         "src.model_patterns.expected_points.backtesting.run_expected_points_at_cutoff",

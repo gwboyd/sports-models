@@ -266,23 +266,40 @@ def _parse_write_time(value: str | datetime) -> datetime:
     return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
 
 
+def _slate_filters(season: int | None, week: int | None) -> tuple[list[str], list[int | str]]:
+    conditions: list[str] = []
+    params: list[int | str] = []
+    if season is not None:
+        conditions.append("season = %s")
+        params.append(season)
+    if week is not None:
+        conditions.append("week = %s")
+        params.append(str(week))
+    return conditions, params
+
+
 def get_expected_points_picks(
     league: ExpectedPointsLeague | str,
     *,
     latest: bool = False,
+    season: int | None = None,
+    week: int | None = None,
 ) -> list[dict[str, Any]]:
     table = _table(league, "latest_picks" if latest else "picks")
     columns = _pick_columns(league)
+    conditions, params = _slate_filters(season, week)
+    where = "where " + " and ".join(conditions) if conditions else ""
     selected = ",\n            ".join(columns[:-1])
     query = f"""
         select
             {selected},
             to_char(write_time at time zone 'UTC', 'YYYY-MM-DD HH24:MI:SS') as write_time
         from {table}
+        {where}
         order by {"date_time asc, game_id asc" if latest else "write_time asc, date_time asc, game_id asc"}
     """
     with get_connection() as conn, conn.cursor() as cur:
-        cur.execute(query)
+        cur.execute(query, tuple(params))
         return list(cur.fetchall())
 
 
@@ -291,14 +308,9 @@ def get_expected_points_results(
     season: int | None = None, week: int | None = None,
 ) -> list[dict[str, Any]]:
     columns = _result_columns(league)
-    conditions: list[str] = []
-    params: list[int | str] = []
+    conditions, params = _slate_filters(season, week)
     if latest:
         conditions.append(f"year_week in (select year_week from {_table(league, 'latest_picks')})")
-    for column, value in (("season", season), ("week", week)):
-        if value is not None:
-            conditions.append(f"{column} = %s")
-            params.append(value if column == "season" else str(value))
     where = "where " + " and ".join(conditions) if conditions else ""
     query = f"""
         select {', '.join(columns)}
@@ -856,10 +868,10 @@ def write_expected_points_run(
         update_id, persisted_time = _insert_pick_update(cur, league, update_record)
         _upsert_picks(cur, league, pick_records)
         _upsert_results(cur, league, result_records)
-        # A release becomes live only after code running in the real deployed
-        # Lambda writes picks. Explicitly authorized local writes are useful for
-        # recovery/testing but must never publish a release implicitly.
-        if is_aws_lambda_runtime() and pick_records:
+        # Retained started picks can all belong to an earlier release.
+        if is_aws_lambda_runtime() and any(
+            record["model_version"] == expected_model_version for record in pick_records
+        ):
             cur.execute(
                 f"""
                 update {SCHEMA}.model_releases

@@ -1,3 +1,8 @@
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from psycopg.errors import DatetimeFieldOverflow, InvalidDatetimeFormat, UniqueViolation
+import pytest
+
 from src.sports.basketball.nba.first_basket_model import handler as nba_handler
 from src.sports.basketball.nba.first_basket_model.data_model import NBAFirstBasketPick
 from src.sports.football.expected_points_schemas import GameResult
@@ -60,3 +65,37 @@ def test_nba_upload_serializes_models_with_model_dump(monkeypatch):
         "row_count": 1,
     }
     assert captured == [pick.model_dump()]
+
+
+def nba_upload_client():
+    app = FastAPI()
+    app.include_router(nba_handler.pick_upload)
+    return TestClient(app)
+
+
+def nba_pick():
+    return dict(date="2026-01-01", player_name="Player", team="TEAM", fb_model_prob=0.5,
+                fb_model_odds=100, odds=110, sportsbook="Book", units=1)
+
+
+@pytest.mark.parametrize("rows", [
+    [nba_pick(), nba_pick()],
+    [dict(nba_pick(), odds="Infinity")],
+    [dict(nba_pick(), fb_model_prob="NaN")],
+    [dict(nba_pick(), date="infinity")],
+])
+def test_invalid_nba_upload_rejected_before_write(monkeypatch, rows):
+    monkeypatch.setattr(nba_handler, "replace_nba_first_basket_picks",
+                        lambda _rows: pytest.fail("invalid upload reached the writer"))
+    assert nba_upload_client().post("/nba-first-basket-upload", json=rows).status_code == 422
+
+
+@pytest.mark.parametrize("error", [DatetimeFieldOverflow, InvalidDatetimeFormat, UniqueViolation])
+def test_nba_upload_reports_input_errors_after_database_rollback(monkeypatch, error):
+    def fail(_rows):
+        raise error("private SQL error detail")
+
+    monkeypatch.setattr(nba_handler, "replace_nba_first_basket_picks", fail)
+    response = nba_upload_client().post("/nba-first-basket-upload", json=[nba_pick()])
+    assert response.status_code == 422
+    assert "private SQL" not in response.text

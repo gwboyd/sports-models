@@ -158,7 +158,17 @@ def test_manual_run_does_not_touch_schedule_table(monkeypatch):
     assert not any("set first_pick_at" in call[1] for call in cursor.calls)
 
 
-def test_real_aws_run_marks_release_live(monkeypatch):
+@pytest.mark.parametrize(
+    ("pick_versions", "should_mark_live"),
+    [
+        (["1.0"], False),
+        (["1.0", "2.0"], True),
+        (["2.0"], True),
+    ],
+)
+def test_real_aws_run_marks_live_only_when_it_publishes_current_recipe(
+    monkeypatch, pick_versions, should_mark_live,
+):
     cursor = FakeCursor()
     monkeypatch.setenv("AWS_LAMBDA_FUNCTION_NAME", "sports-models-training")
     monkeypatch.delenv("AWS_SAM_LOCAL", raising=False)
@@ -170,12 +180,12 @@ def test_real_aws_run_marks_release_live(monkeypatch):
     monkeypatch.setattr(sports_models_db, "get_connection", fake_connection)
     sports_models_db.write_expected_points_run(
         ExpectedPointsLeague.NFL,
-        [{"model_version": "1.0"}],
-        update_record(cursor, client_name="aws-scheduler"),
+        [{"model_version": version} for version in pick_versions],
+        dict(update_record(cursor, client_name="aws-scheduler"), model_version="2.0"),
     )
 
-    live_call = next(call for call in cursor.calls if "set first_pick_at" in call[1])
-    assert live_call[2] == (cursor.return_time, "nfl_expected_points", "1.0")
+    live_params = [call[2] for call in cursor.calls if "set first_pick_at" in call[1]]
+    assert live_params == ([(cursor.return_time, "nfl_expected_points", "2.0")] if should_mark_live else [])
 
 
 def test_invalid_league_cannot_be_used_as_identifier():
@@ -417,14 +427,17 @@ def test_manual_schema_preflight_checks_existing_database(monkeypatch, columns, 
     assert 'information_schema.columns' in cursor.calls[0][1]
 
 
-def test_results_filters_use_bound_parameters_and_latest_picks_week(monkeypatch):
+@pytest.mark.parametrize("read_rows", [
+    sports_models_db.get_expected_points_results, sports_models_db.get_expected_points_picks,
+])
+def test_slate_filters_use_bound_parameters_and_latest_picks_week(monkeypatch, read_rows):
     cursor = FakeCursor()
     cursor.fetchall = lambda: []
     @contextmanager
     def fake_connection():
         yield FakeConnection(cursor)
     monkeypatch.setattr(sports_models_db, "get_connection", fake_connection)
-    sports_models_db.get_expected_points_results("cfb", latest=True, season=2026, week=1)
+    read_rows("cfb", latest=True, season=2026, week=1)
     query, params = cursor.calls[0][1:]
     assert "cfb_expected_points_latest_picks" in query
     assert "season = %s" in query and "week = %s" in query

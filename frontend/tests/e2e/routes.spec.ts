@@ -1,5 +1,10 @@
 import { expect, test } from "@playwright/test";
 
+// Methodology and insight routes reference live chart images. Keep browser traffic local.
+test.beforeEach(async ({ context }) => {
+  await context.route((url) => /^https?:$/.test(url.protocol) && url.hostname !== "127.0.0.1", (route) => route.abort());
+});
+
 test("root redirects to the mobile-first NFL games page", async ({ page }) => {
   await page.goto("/");
   await expect(page).toHaveURL(/\/models\/nfl$/);
@@ -130,6 +135,29 @@ test("NBA route preserves the bankroll workflow", async ({ page }) => {
   await expect(page).toHaveURL(/\/models\/nba\?bankroll=800$/);
 });
 
+test("NBA bankroll retains decimals character by character and after a reload", async ({ page }) => {
+  await page.goto("/models/nba?bankroll=500&view=test");
+  const input = page.getByRole("textbox", { name: "Bankroll" });
+  await input.clear();
+  await expect(input).toHaveValue("");
+  await input.pressSequentially("1234.");
+  await expect(input).toHaveValue("1234.");
+  await input.pressSequentially("50");
+  await expect(input).toHaveValue("1234.50");
+  await expect(page.getByRole("cell", { name: "$8", exact: true })).toBeVisible();
+  await expect(page).toHaveURL(/bankroll=1234\.50&view=test$/);
+  await page.reload();
+  await expect(input).toHaveValue("1234.50");
+  await page.evaluate(() => window.history.pushState(null, "", "?bankroll=400"));
+  await expect(input).toHaveValue("400");
+  await expect(page.getByRole("cell", { name: "$3", exact: true })).toBeVisible();
+  await page.goBack();
+  await expect(input).toHaveValue("1234.50");
+  await expect(page.getByRole("cell", { name: "$8", exact: true })).toBeVisible();
+  await page.goForward();
+  await expect(input).toHaveValue("400");
+});
+
 test("NBA rejects invalid bankroll URLs and preserves unrelated parameters", async ({ page }) => {
   for (const bankroll of ["NaN", "Infinity", "-100"]) {
     await page.goto(`/models/nba?bankroll=${bankroll}&view=test`);
@@ -161,6 +189,9 @@ test("graded outcomes override lock styling on every current-pick card type", as
   await expect(game.locator("[data-mobile-market='total']")).toHaveClass(/bg-red-50/);
   await expect(game.locator("[data-market-result='total']")).toContainText("Final: 44");
   await expect(game.getByText("Lock", { exact: true })).toHaveCount(2);
+  await game.locator("summary").click();
+  await expect(game.getByText("Pick won", { exact: true })).toBeVisible();
+  await expect(game.getByText("Pick lost", { exact: true })).toBeVisible();
   await expect(page.locator("[data-lock-market='spread']")).toHaveClass(/border-\[var\(--success\)\]/);
   await expect(page.locator("[data-lock-market='spread']")).toHaveClass(/bg-green-50/);
   await expect(page.locator("[data-lock-market='spread'] [data-market-result='spread']")).toContainText("Final: HOME won by 4");

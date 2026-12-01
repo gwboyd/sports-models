@@ -1,42 +1,13 @@
-import type { CFBPick, GameResult, NBAFirstBasketPick, NFLPick, NFLResultsResponse } from "@/app/types/types";
-import { convertDateTime } from "@/app/lib/formatting";
+import type { ExpectedPointsPick, GameResult, NBAFirstBasketPick } from "@/app/types/types";
 
-export function currentSlateResults(picks: NFLPick[], results: GameResult[] = []): GameResult[] {
+export function currentSlateResults(picks: ExpectedPointsPick[], results: GameResult[] = []): GameResult[] {
   const keys = new Set(picks.map((pick) => JSON.stringify([pick.year_week, pick.game_id])));
   return results.filter((result) => keys.has(JSON.stringify([result.year_week, result.game_id])));
 }
 
-export function prepareNflData(picksData: NFLPick[], resultsData?: NFLResultsResponse) {
-  const data = [...picksData].sort(
-    (a, b) => convertDateTime(a.date_time).getTime() - convertDateTime(b.date_time).getTime(),
-  );
-
-  return {
-    data,
-    spreadLocks: data
-      .filter((game) => game.spread_lock)
-      .sort((a, b) => b.spread_win_prob - a.spread_win_prob),
-    totalLocks: data
-      .filter((game) => game.total_lock)
-      .sort((a, b) => b.total_win_prob - a.total_win_prob),
-    overallResults: resultsData?.data,
-  };
-}
-
-export function prepareCfbData(picksData: CFBPick[]) {
-  const data = [...picksData].sort(
-    (a, b) => convertDateTime(a.date_time).getTime() - convertDateTime(b.date_time).getTime(),
-  );
-
-  return {
-    data,
-    spreadLocks: data
-      .filter((game) => game.spread_lock)
-      .sort((a, b) => b.spread_win_prob - a.spread_win_prob),
-    totalLocks: data
-      .filter((game) => game.total_lock)
-      .sort((a, b) => b.total_win_prob - a.total_win_prob),
-  };
+// Both leagues supply zero-padded YYYY-MM-DD-HH:MM kickoff times in the same zone.
+export function sortFootballGames<T extends ExpectedPointsPick>(picks: T[]): T[] {
+  return [...picks].sort((a, b) => a.date_time.localeCompare(b.date_time));
 }
 
 export function prepareNbaData(picks: NBAFirstBasketPick[]) {

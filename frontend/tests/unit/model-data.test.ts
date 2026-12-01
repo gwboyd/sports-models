@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { currentSlateResults, prepareCfbData, prepareNbaData, prepareNflData } from "@/app/lib/model-data";
+import { currentSlateResults, prepareNbaData, sortFootballGames } from "@/app/lib/model-data";
 import { displaySpread } from "@/app/lib/formatting";
-import type { CFBPick, GameResult, NBAFirstBasketPick, NFLPick, NFLResultsResponse } from "@/app/types/types";
+import type { CFBPick, GameResult, NBAFirstBasketPick, NFLPick } from "@/app/types/types";
 
 const basePick: NFLPick = {
   season: 2024,
@@ -26,31 +26,6 @@ const basePick: NFLPick = {
   write_time: "2024-09-01T00:00:00Z",
 };
 
-const results: NFLResultsResponse = {
-  data: {
-    predicted_games: 1,
-    spread_wins: 1,
-    spread_losses: 0,
-    spread_pushes: 0,
-    spread_win_pct: 100,
-    spread_lock_predictions: 1,
-    spread_lock_wins: 1,
-    spread_lock_losses: 0,
-    spread_lock_pushes: 0,
-    spread_lock_win_pct: 100,
-    total_wins: 1,
-    total_losses: 0,
-    total_pushes: 0,
-    total_win_pct: 100,
-    total_lock_predictions: 1,
-    total_lock_wins: 1,
-    total_lock_losses: 0,
-    total_lock_pushes: 0,
-    total_lock_win_pct: 100,
-  },
-  games: [],
-};
-
 const baseCfbPick: CFBPick = {
   ...basePick,
   season: 2026,
@@ -70,14 +45,11 @@ describe("model data preparation", () => {
     expect(currentSlateResults([basePick])).toEqual([]);
   });
 
-  it("sorts NFL games chronologically and locks by descending probability", () => {
-    const later: NFLPick = { ...basePick, game_id: "later", date_time: "2024-09-08-16:00", spread_lock: 1, spread_win_prob: 60 };
-    const earlier: NFLPick = { ...basePick, game_id: "earlier", date_time: "2024-09-08-10:00", spread_lock: 1, spread_win_prob: 70, total_lock: 1, total_win_prob: 58 };
-    const prepared = prepareNflData([later, earlier], results);
-
-    expect(prepared.data.map((pick) => pick.game_id)).toEqual(["earlier", "later"]);
-    expect(prepared.spreadLocks.map((pick) => pick.game_id)).toEqual(["earlier", "later"]);
-    expect(prepared.totalLocks.map((pick) => pick.game_id)).toEqual(["earlier"]);
+  it("orders football games across days and seasons, retaining input and tied kickoff order", () => {
+    const dates = ["2025-01-05-13:00", "2024-12-29-16:05", "2024-12-29-13:00", "2024-12-29-16:05"];
+    const picks = dates.map((date_time, index) => ({ ...basePick, date_time, game_id: String(index) }));
+    expect(sortFootballGames(picks).map((pick) => pick.game_id)).toEqual(["2", "1", "3", "0"]);
+    expect(picks.map((pick) => pick.game_id)).toEqual(["0", "1", "2", "3"]);
   });
 
   it("sorts NBA picks by sportsbook without mutating the input", () => {
@@ -90,7 +62,7 @@ describe("model data preparation", () => {
     expect(picks.map((pick) => pick.sportsbook)).toEqual(["Zulu", "Alpha"]);
   });
 
-  it("keeps CFB games unique and retains locks for the shared game view", () => {
+  it("preserves CFB game fields and includes a cross-conference game once", () => {
     const sameConference: CFBPick = {
       ...baseCfbPick,
       game_id: "sec-game",
@@ -112,15 +84,15 @@ describe("model data preparation", () => {
       away_conference: "Ivy",
     };
 
-    const prepared = prepareCfbData([otherConference, crossConference, sameConference]);
+    const prepared = sortFootballGames([otherConference, crossConference, sameConference]);
 
-    expect(prepared.data.map((game) => game.game_id)).toEqual([
+    expect(prepared.map((game) => game.game_id)).toEqual([
       "sec-game",
       "cross-game",
       "other-game",
     ]);
-    expect(new Set(prepared.data.map((game) => game.game_id)).size).toBe(3);
-    expect(prepared.spreadLocks.map((game) => game.game_id)).toEqual(["cross-game"]);
+    expect(new Set(prepared.map((game) => game.game_id)).size).toBe(3);
+    expect(prepared[1]).toMatchObject({ home_conference: "SEC", away_conference: "Big Ten", spread_lock: 1 });
   });
 
   it("retains spread formatting", () => {

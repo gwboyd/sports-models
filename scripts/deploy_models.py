@@ -30,6 +30,7 @@ from src.model_patterns.expected_points.versioning import (
     parse_release_markdown,
     parse_version,
 )
+from src.utils.api_keys import configured_api_key
 from src.utils.db.sports_models_db import (
     get_latest_model_release,
     get_model_release,
@@ -572,7 +573,9 @@ def _deployment_secret_parameters() -> list[str]:
         ("SUPABASE_SCHEMA", "SupabaseSchema"),
     ):
         value = os.getenv(env_name)
-        if not value:
+        if env_name.endswith("_API_KEY"):
+            value = configured_api_key(value)
+        if not value or not value.strip():
             raise RuntimeError(f"Missing required deployment environment variable {env_name}")
         parameters.append(f"{parameter}={value}")
     return parameters

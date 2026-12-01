@@ -7,12 +7,11 @@ import secrets
 from fastapi.security import APIKeyHeader
 from fastapi.responses import JSONResponse
 from fastapi import FastAPI, Request, Depends, HTTPException, status
-from dotenv import load_dotenv
 from mangum import Mangum
 from typing import List
 
-load_dotenv()
-
+from src.model_patterns.expected_points.write_policy import is_aws_lambda_runtime
+from src.utils.api_keys import configured_api_key
 from src.sports.football.nfl.expected_points import handler as nfl_expected_points_handler
 from src.sports.football.cfb.expected_points import handler as cfb_expected_points_handler
 from src.sports.football.expected_points_api import jobs as model_update_jobs
@@ -49,15 +48,15 @@ def hash_key(key: str) -> str:
     return hashlib.sha256(key.encode()).hexdigest()
 
 API_KEYS = {
-    hash_key(key.strip()): permissions
-    for key, permissions in (
+    hash_key(key): permissions
+    for value, permissions in (
         (ADMIN_API_KEY, ["admin"]),
         (FRONT_END_API_KEY, ["read"]),
         (READ_API_KEY, ["read"]),
         (NBA_API_KEY, ["nba", "read"]),
         (AWS_API_KEY, ["admin"]),
     )
-    if key and key.strip()
+    if (key := configured_api_key(value)) is not None
 }
 
 api_key_header = APIKeyHeader(name="Authorization", auto_error=False)
@@ -72,7 +71,7 @@ def health_check():
     return JSONResponse(status_code=200, content={"msg": "ok"})
 
 def api_key_auth(api_key: str = Depends(api_key_header)):
-    if os.getenv("LOCALHOST") == "True":
+    if os.getenv("LOCALHOST") == "True" and not is_aws_lambda_runtime():
         return ["admin", "read", "nba"]
     
     if not api_key:

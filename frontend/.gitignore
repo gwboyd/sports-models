@@ -7,4 +7,5 @@ playwright-report
 test-results
 *.tsbuildinfo
 .env*
+!.env.example
 .vercel

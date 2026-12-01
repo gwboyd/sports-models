@@ -68,6 +68,8 @@ seasons/counts, retains those rows for fitting, and requires the same game/outco
 evaluated season onward. It also checks that shared older games have identical source outcomes and markets.
 There is no silent intersection. Original run artifacts keep full-history source fingerprints; paired comparison
 views use a separately validated evaluation fingerprint. Missing or changed evaluation games still fail preflight.
+Preflight compares each market’s consensus line with the corresponding source line in older frames. A
+recipe may select a different executable quote when the underlying consensus agrees.
 
 
 ### Default dates and cost
@@ -479,6 +481,9 @@ Each cutoff cache key covers recipe identity, protocol/configuration, dependenci
 available through that cutoff. A historical correction changes that cutoff and every later expanding-history fit.
 Code/configuration changes use another recipe fingerprint. Cache deletion is always safe because recipes are unfitted
 code and every model is retrained from its saved source frame.
+If a cutoff entry declares a score-holdout checksum, a missing or damaged holdout file stops cache reuse.
+Remove that cutoff’s metadata JSON to refit it on the next run. Older entries without the checksum still
+support weekly-history replay.
 
 When working-tree caching is explicitly enabled, a dirty run is resumable because dirty and untracked Python files
 are discovered recursively throughout the shared expected-points package, the selected league package, and shared

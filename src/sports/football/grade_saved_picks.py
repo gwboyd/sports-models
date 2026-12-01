@@ -27,22 +27,21 @@ def grade_saved_picks(
         raise PermissionError("Scheduled grading requires the deployed AWS trainer")
     started = monotonic()
     now = now or datetime.now(timezone.utc)
-    picks = pd.DataFrame([
-        row for row in get_expected_points_picks(league)
-        if (int(row["season"]), int(row["week"])) == (season, week)
-    ])
+    picks = pd.DataFrame(get_expected_points_picks(league, season=season, week=week))
     if picks.empty:
         raise ValueError("The registered grading slate has no saved picks")
     # Select the feed years from the saved slate, including a season that has
     # just ended in January. No model inputs or sportsbook lines are needed.
     feed_now = datetime(season, 7, 1, tzinfo=timezone.utc)
+    saved_ids = set(picks["game_id"].astype(str))
     scores = pd.DataFrame([
         {"game_id": game.game_id, "home_score": game.home_score, "away_score": game.away_score}
         for game in load_schedule(league, now=feed_now)
-        if (game.season, game.week) == (season, week) and game.completed
+        if game.season == season and game.game_id in saved_ids and game.completed
         and game.kickoff + timedelta(hours=8) <= now
     ], columns=["game_id", "home_score", "away_score"])
-    results = grade_completed_picks(picks, pd.DataFrame(get_expected_points_results(league)), scores)
+    saved_results = pd.DataFrame(get_expected_points_results(league, season=season, week=week))
+    results = grade_completed_picks(picks, saved_results, scores)
     metadata = ("home_conference", "away_conference") if league is ExpectedPointsLeague.CFB else ()
     tracking = TrackingRun(
         picks=picks, differences=pd.DataFrame(), locked_game_ids=[],

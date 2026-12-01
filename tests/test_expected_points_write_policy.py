@@ -131,7 +131,7 @@ def test_manual_notebook_write_rejects_inexact_confirmation(monkeypatch):
         )
 
 
-def test_non_notebook_manual_client_uses_request_flag_as_confirmation(monkeypatch):
+def test_custom_client_name_still_requires_exact_confirmation(monkeypatch):
     clear_aws_runtime(monkeypatch)
     monkeypatch.setattr(
         sports_models_db,
@@ -145,14 +145,9 @@ def test_non_notebook_manual_client_uses_request_flag_as_confirmation(monkeypatc
         allow_non_aws_write=True,
     )
 
-    assert not plan.requires_interactive_confirmation
-    assert confirm_expected_points_write(
-        plan,
-        ExpectedPointsLeague.NFL,
-        season=2026,
-        week=1,
-        picks_num=16,
-        pick_changes=1,
-        play_changes=1,
-        input_fn=lambda _prompt: pytest.fail("local API must not prompt"),
-    )
+    assert plan.requires_interactive_confirmation
+    with pytest.raises(RuntimeError, match="write cancelled"):
+        confirm_expected_points_write(
+            plan, ExpectedPointsLeague.NFL, season=2026, week=1, picks_num=16,
+            pick_changes=1, play_changes=1, input_fn=lambda _prompt: "yes",
+        )

@@ -8,7 +8,6 @@ from typing import Any
 
 import pandas as pd
 
-from .pipeline import HomeAwayTransformer
 from .types import ExpectedPointsConfig, ExpectedPointsRunResult
 
 
@@ -45,6 +44,8 @@ def inspect_game(
     schedule: pd.DataFrame | None = None,
     market: pd.DataFrame | None = None,
 ) -> GameInspection:
+    from .pipeline import HomeAwayTransformer
+
     matches = frame.loc[frame["game_id"].astype(str) == str(game_id)].copy()
     if len(matches) != 1:
         raise ValueError(f"Expected exactly one model row for game_id={game_id!r}; found {len(matches)}")

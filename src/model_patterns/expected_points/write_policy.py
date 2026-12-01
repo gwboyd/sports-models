@@ -103,7 +103,7 @@ def resolve_expected_points_write_plan(
         model_version=version,
         source_git_sha=_local_git_identity(),
         is_aws_runtime=False,
-        requires_interactive_confirmation=client_name == "notebook",
+        requires_interactive_confirmation=True,
         release_source_git_sha=release.get("source_git_sha"),
     )
 
@@ -135,9 +135,6 @@ def confirm_expected_points_write(
         f"Release source: {plan.release_source_git_sha or 'unrecorded'}"
     )
     logger.warning(warning.replace("\n", " | "))
-    if not plan.requires_interactive_confirmation:
-        return True
-
     phrase = f"WRITE {league.value.upper()} {plan.model_version}"
     response = input_fn(f"{warning}\nType {phrase} to continue: ").strip()
     if response != phrase:
