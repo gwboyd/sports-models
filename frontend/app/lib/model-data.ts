@@ -1,5 +1,10 @@
-import type { CFBPick, NBAFirstBasketPick, NFLPick, NFLResultsResponse } from "@/app/types/types";
+import type { CFBPick, GameResult, NBAFirstBasketPick, NFLPick, NFLResultsResponse } from "@/app/types/types";
 import { convertDateTime } from "@/app/lib/formatting";
+
+export function currentSlateResults(picks: NFLPick[], results: GameResult[] = []): GameResult[] {
+  const keys = new Set(picks.map((pick) => JSON.stringify([pick.year_week, pick.game_id])));
+  return results.filter((result) => keys.has(JSON.stringify([result.year_week, result.game_id])));
+}
 
 export function prepareNflData(picksData: NFLPick[], resultsData?: NFLResultsResponse) {
   const data = [...picksData].sort(

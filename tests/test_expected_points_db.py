@@ -170,7 +170,7 @@ def test_real_aws_run_marks_release_live(monkeypatch):
     monkeypatch.setattr(sports_models_db, "get_connection", fake_connection)
     sports_models_db.write_expected_points_run(
         ExpectedPointsLeague.NFL,
-        [],
+        [{"model_version": "1.0"}],
         update_record(cursor, client_name="aws-scheduler"),
     )
 
@@ -326,6 +326,24 @@ def test_scheduled_update_claim_reports_existing_terminal_status(monkeypatch):
     assert len(cursor.calls) == 2
 
 
+@pytest.mark.parametrize("rowcount", [0, 1])
+def test_expiry_guards_current_claim_completion_and_manual_jobs(monkeypatch, rowcount):
+    cursor = FakeCursor()
+    cursor.rowcount = rowcount
+    @contextmanager
+    def connection():
+        yield FakeConnection(cursor)
+    monkeypatch.setattr(sports_models_db, "get_connection", connection)
+    now = datetime(2026, 9, 6, 12, tzinfo=timezone.utc)
+    assert sports_models_db.expire_scheduled_model_update("aws-scheduler:nfl:old", now=now) == bool(rowcount)
+    _, sql, params = cursor.calls[0]
+    assert "trigger_source = 'scheduler'" in sql
+    assert "update_id is null" in sql
+    assert "'planned', 'scheduled', 'failed', 'running'" in sql
+    assert "claimed_at is null or claimed_at <= %s" in sql
+    assert params == ("aws-scheduler:nfl:old", now - timedelta(hours=3), now - timedelta(minutes=30))
+
+
 def test_manual_api_run_links_versioned_update_in_same_transaction(monkeypatch):
     cursor = FakeCursor()
     transactions = []
@@ -397,3 +415,33 @@ def test_manual_schema_preflight_checks_existing_database(monkeypatch, columns, 
         with pytest.raises(RuntimeError, match='setup SQL before deployment'):
             sports_models_db.verify_manual_update_schema()
     assert 'information_schema.columns' in cursor.calls[0][1]
+
+
+def test_results_filters_use_bound_parameters_and_latest_picks_week(monkeypatch):
+    cursor = FakeCursor()
+    cursor.fetchall = lambda: []
+    @contextmanager
+    def fake_connection():
+        yield FakeConnection(cursor)
+    monkeypatch.setattr(sports_models_db, "get_connection", fake_connection)
+    sports_models_db.get_expected_points_results("cfb", latest=True, season=2026, week=1)
+    query, params = cursor.calls[0][1:]
+    assert "cfb_expected_points_latest_picks" in query
+    assert "season = %s" in query and "week = %s" in query
+    assert params == (2026, "1")
+
+
+def test_grading_transaction_links_explicit_plan_without_publishing_release(monkeypatch):
+    cursor = FakeCursor()
+    @contextmanager
+    def fake_connection():
+        yield FakeConnection(cursor)
+    monkeypatch.setattr(sports_models_db, "get_connection", fake_connection)
+    monkeypatch.setattr(sports_models_db, "is_aws_lambda_runtime", lambda: True)
+    run_key = "aws-scheduler:nfl:2026:1:grading:2026-09-07"
+    sports_models_db.write_expected_points_run("nfl", [], update_record(cursor), run_key=run_key)
+    sql = "\n".join(call[1] for call in cursor.calls)
+    assert "set update_id = %s" in sql
+    assert "set first_pick_at" not in sql
+    assert not any(call[0] == "executemany" for call in cursor.calls)
+    assert next(call[2] for call in cursor.calls if "set update_id" in call[1])[1] == run_key

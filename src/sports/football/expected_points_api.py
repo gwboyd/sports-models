@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 import logging
 from uuid import uuid4
-from fastapi import APIRouter, Body, Header, HTTPException, Response
+from fastapi import APIRouter, Body, Header, HTTPException, Query, Response
 
 from src.model_patterns.expected_points.reporting import get_result_stats
 from src.model_patterns.expected_points.types import ExpectedPointsLeague
@@ -63,7 +63,7 @@ def build_expected_points_routers(
             rows = get_expected_points_picks(league, latest=True)
         except Exception as exc:
             logger.exception("%s picks database read failed", tag)
-            raise HTTPException(status_code=500, detail=f"Database read failed: {exc}") from exc
+            raise HTTPException(status_code=500, detail="Picks are temporarily unavailable") from exc
         if not rows:
             raise HTTPException(status_code=404, detail="No picks found for the latest week.")
         return [pick_response_model(**row) for row in rows]
@@ -73,12 +73,18 @@ def build_expected_points_routers(
         response_model=PickResultsResponse,
         tags=[tag],
     )
-    def get_pick_results():
+    def get_pick_results(
+        latest: bool = False,
+        season: int | None = Query(default=None, ge=1869, le=9999),
+        week: int | None = Query(default=None, ge=1),
+    ):
         try:
-            rows = get_expected_points_results(league)
+            filters = {key: value for key, value in {"latest": latest, "season": season, "week": week}.items()
+                       if value is not None and value is not False}
+            rows = get_expected_points_results(league, **filters)
         except Exception as exc:
             logger.exception("%s results database read failed", tag)
-            raise HTTPException(status_code=500, detail=f"Database read failed: {exc}") from exc
+            raise HTTPException(status_code=500, detail="Pick results are temporarily unavailable") from exc
         if not rows:
             raise HTTPException(status_code=404, detail="No pick results found.")
         return PickResultsResponse(

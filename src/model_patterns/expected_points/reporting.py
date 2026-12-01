@@ -3,15 +3,20 @@ from typing import Dict, List
 import pandas as pd
 
 
-def summarize_eval_results(results: pd.DataFrame) -> Dict[str, float]:
+def summarize_eval_results(results: pd.DataFrame) -> Dict[str, float | None]:
     return {
-        "total_win_pct": float(100.0 * results["total_win"].mean()),
-        "spread_win_pct": float(100.0 * results["spread_win"].mean()),
+        f"{market}_win_pct": (
+            float(100.0 * results[f"{market}_win"].mean())
+            if results[f"{market}_win"].notna().any() else None
+        )
+        for market in ("total", "spread")
     }
 
 
 def get_result_stats(df, verbose: bool = False):
     results = df if isinstance(df, pd.DataFrame) else pd.DataFrame(df)
+    if results.empty:
+        results = results.reindex(columns=["spread_win", "total_win", "spread_lock", "total_lock"])
     spread_wins = results["spread_win"] == 1
     spread_losses = results["spread_win"] == 0
     spread_pushes = results["spread_win"].isnull()
@@ -37,25 +42,27 @@ def get_result_stats(df, verbose: bool = False):
         "spread_wins": int(spread_wins.sum()),
         "spread_losses": int(spread_losses.sum()),
         "spread_pushes": int(spread_pushes.sum()),
-        "spread_win_pct": 100 * spread_wins.sum() / spread_games if spread_games else 0,
+        "spread_win_pct": 100 * spread_wins.sum() / spread_games if spread_games else None,
         "spread_lock_predictions": int(len(spread_lock_df)),
         "spread_lock_wins": int(spread_lock_wins.sum()),
         "spread_lock_losses": int(spread_lock_losses.sum()),
         "spread_lock_pushes": int(spread_lock_pushes.sum()),
-        "spread_lock_win_pct": 100 * spread_lock_wins.sum() / spread_lock_games if spread_lock_games else 0,
+        "spread_lock_win_pct": 100 * spread_lock_wins.sum() / spread_lock_games if spread_lock_games else None,
         "total_wins": int(total_wins.sum()),
         "total_losses": int(total_losses.sum()),
         "total_pushes": int(total_pushes.sum()),
-        "total_win_pct": 100 * total_wins.sum() / total_games if total_games else 0,
+        "total_win_pct": 100 * total_wins.sum() / total_games if total_games else None,
         "total_lock_predictions": int(len(total_lock_df)),
         "total_lock_wins": int(total_lock_wins.sum()),
         "total_lock_losses": int(total_lock_losses.sum()),
         "total_lock_pushes": int(total_lock_pushes.sum()),
-        "total_lock_win_pct": 100 * total_lock_wins.sum() / total_lock_games if total_lock_games else 0,
+        "total_lock_win_pct": 100 * total_lock_wins.sum() / total_lock_games if total_lock_games else None,
     }
     if verbose:
-        print(f"Spread Win Percentage: {data['spread_win_pct']:.2f}%")
-        print(f"Total Win Percentage: {data['total_win_pct']:.2f}%")
+        for market in ("spread", "total"):
+            value = data[f"{market}_win_pct"]
+            label = f"{value:.2f}%" if value is not None else "N/A (no decided picks)"
+            print(f"{market.title()} Win Percentage: {label}")
     return data
 
 

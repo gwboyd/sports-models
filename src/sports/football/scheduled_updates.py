@@ -44,6 +44,9 @@ def run_scheduled_expected_points_update(
     manages_registered_plan = is_aws_lambda_runtime()
     client_name = SCHEDULED_CLIENT_NAME
     manual = run_key.startswith("api:")
+    grading_only = event.get("grading_only") is True
+    if grading_only and (manual or not manages_registered_plan):
+        raise PermissionError("Scheduled grading requires an automatic deployed plan")
     if manual and not manages_registered_plan:
         raise PermissionError("Manual scheduled jobs require the deployed AWS trainer")
     if manages_registered_plan:
@@ -63,6 +66,12 @@ def run_scheduled_expected_points_update(
             ) != ("api", league.value, season, week):
                 raise ValueError("Manual event does not match its registered plan")
             client_name = plan["client_name"]
+        if grading_only:
+            plan = get_model_update_job(run_key)
+            if plan is None or (
+                plan["trigger_source"], plan["league"], plan["season"], plan["week"], plan["window_key"]
+            ) != ("scheduler", league.value, season, week, "grading"):
+                raise ValueError("Grading event does not match its registered plan")
 
         claim_status = claim_scheduled_model_update(league, run_key, season, week)
         if claim_status != "claimed":
@@ -103,11 +112,11 @@ def run_scheduled_expected_points_update(
             run_key, client_name, os.getenv(f"{league.value.upper()}_EXPECTED_POINTS_VERSION"),
             os.getenv("SOURCE_GIT_SHA"),
         )
-        result = runner(
-            request,
-            client_name,
-            run_key=run_key,
-        )
+        if grading_only:
+            from src.sports.football.grade_saved_picks import grade_saved_picks
+            result = grade_saved_picks(league, season=season, week=week, run_key=run_key)
+        else:
+            result = runner(request, client_name, run_key=run_key)
         if manages_registered_plan:
             if result.get("database_updated") is not True:
                 raise RuntimeError(

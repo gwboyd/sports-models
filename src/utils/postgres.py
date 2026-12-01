@@ -14,6 +14,7 @@ from psycopg.rows import dict_row
 
 DEFAULT_SCHEMA = "sports_models"
 CONNECTION_ATTEMPTS = 3
+CONNECTION_TIMEOUT_SECONDS = 5
 logger = logging.getLogger(__name__)
 
 
@@ -38,6 +39,7 @@ def get_connection():
                 row_factory=dict_row,
                 options=f"-c search_path={get_schema()},public",
                 prepare_threshold=None,
+                connect_timeout=CONNECTION_TIMEOUT_SECONDS,
             )
             break
         except psycopg.OperationalError:

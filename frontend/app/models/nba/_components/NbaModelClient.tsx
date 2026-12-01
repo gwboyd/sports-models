@@ -8,7 +8,8 @@ import type { NBAFirstBasketPick } from "@/app/types/types";
 import { FirstBasketTable } from "./FirstBasketTable";
 
 function parseBankroll(value: string | null): number {
-  return Number(value) || 0;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
 }
 
 export function NbaModelClient({ picks }: { picks: NBAFirstBasketPick[] }) {
@@ -27,12 +28,15 @@ export function NbaModelClient({ picks }: { picks: NBAFirstBasketPick[] }) {
       <Card className="max-w-md" title="Bankroll">
         <Input
           type="text"
+          aria-label="Bankroll"
+          inputMode="decimal"
           pattern="[0-9]*"
           value={urlBankroll}
           onChange={(value) => {
             const rawValue = String(value);
-            if (Number.isNaN(Number(rawValue))) return;
-            const query = new URLSearchParams({ bankroll: rawValue });
+            if (!Number.isFinite(Number(rawValue)) || Number(rawValue) < 0) return;
+            const query = new URLSearchParams(searchParams.toString());
+            query.set("bankroll", rawValue);
             window.history.replaceState(null, "", `${pathname}?${query.toString()}`);
           }}
         />

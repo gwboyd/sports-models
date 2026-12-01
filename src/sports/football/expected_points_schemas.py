@@ -70,21 +70,21 @@ class PickResultsData(BaseModel):
     spread_wins: int
     spread_losses: int
     spread_pushes: int
-    spread_win_pct: float
+    spread_win_pct: float | None
     spread_lock_predictions: int
     spread_lock_wins: int
     spread_lock_losses: int
     spread_lock_pushes: int
-    spread_lock_win_pct: float
+    spread_lock_win_pct: float | None
     total_wins: int
     total_losses: int
     total_pushes: int
-    total_win_pct: float
+    total_win_pct: float | None
     total_lock_predictions: int
     total_lock_wins: int
     total_lock_losses: int
     total_lock_pushes: int
-    total_lock_win_pct: float
+    total_lock_win_pct: float | None
 
 
 class PickResultsResponse(BaseModel):

@@ -103,9 +103,9 @@ def _normalize_keys(frame: pd.DataFrame) -> pd.DataFrame:
     # needs one canonical value per column and later narrows to PICK_COLUMNS.
     output = frame.loc[:, ~frame.columns.duplicated()].copy()
     if "game_id" in output.columns:
-        output["game_id"] = output["game_id"].astype(str)
+        output["game_id"] = output["game_id"].map(lambda value: str(value) if pd.notna(value) else None)
     if "week" in output.columns:
-        output["week"] = output["week"].astype(str)
+        output["week"] = output["week"].map(lambda value: str(value) if pd.notna(value) else None)
     return output
 
 
@@ -272,9 +272,15 @@ def prepare_tracking_run(
     )
     final_picks = final_picks.loc[final_picks["game_id"].isin(expected_game_ids)].copy()
     final_picks = validate_pick_frame(final_picks, expected_game_ids, metadata_columns)
+    # Started picks remain in the database even when absent from this refresh.
+    # Include their unchanged values in the audit comparison, not the write batch.
+    comparison_picks = pd.concat([
+        final_picks,
+        locked.loc[~locked["game_id"].isin(final_picks["game_id"])] if not locked.empty else locked,
+    ], ignore_index=True, sort=False)
     differences, pick_changes, play_changes = summarize_pick_diffs(
         existing,
-        final_picks,
+        comparison_picks,
         tuple(dict.fromkeys((*metadata_columns, *snapshot_metadata_columns))),
     )
     return TrackingRun(

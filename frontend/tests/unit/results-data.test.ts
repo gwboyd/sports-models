@@ -32,4 +32,12 @@ describe("results aggregation", () => {
     expect(filterResultsBySeason(games, "2024")).toHaveLength(1);
     expect(weeklyResults(games).map((item) => `${item.season}-${item.week}`)).toEqual(["2025-2", "2025-1", "2024-1"]);
   });
+
+  it("distinguishes an undefined win rate from a losing record", () => {
+    expect(summarizeResults([]).spread.winPct).toBeNull();
+    const pushes = summarizeResults([game({ spread_win: undefined, total_win: undefined })]);
+    expect(pushes.spread).toMatchObject({ pushes: 1, winPct: null });
+    expect(pushes.total.winPct).toBeNull();
+    expect(summarizeResults([game({ spread_win: 0 })]).spread.winPct).toBe(0);
+  });
 });

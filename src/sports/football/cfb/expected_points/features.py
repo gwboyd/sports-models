@@ -116,7 +116,8 @@ def build_cfb_efficiency_schedule(
     columns = ["game_id", "season", "week", "home_team", "away_team", "start_date",
                "home_classification", "away_classification", "completed"]
     validate_frame(history, label="CFB efficiency warmup schedule", required_columns=columns,
-                   non_null_columns=columns[:6], unique_keys=(("game_id",),), strict=True)
+                   non_null_columns=columns[:6], unique_keys=(("game_id",),),
+                   allow_empty=(history_start_season == first_season), strict=True)
     if "neutral_site" in history:
         columns.append("neutral_site")
     current = schedule.assign(completed=cfb_completed_game_mask(schedule))

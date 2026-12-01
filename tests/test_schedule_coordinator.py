@@ -459,6 +459,44 @@ def test_obsolete_future_schedule_is_deleted_and_cancelled(monkeypatch):
     assert statuses == [(row["run_key"], "cancelled")]
 
 
+@pytest.mark.parametrize("status", ["scheduled", "failed", "running"])
+def test_deliveries_inside_aws_retry_window_are_not_expired(monkeypatch, status):
+    now = datetime(2026, 9, 6, 12, tzinfo=UTC)
+    row = dict(run_key="aws-scheduler:nfl:old", status=status,
+               scheduled_for=now - timedelta(hours=2), claimed_at=now - timedelta(hours=1),
+               aws_schedule_name="old")
+    monkeypatch.setattr(schedule_coordinator, "get_scheduled_model_updates", lambda *_a, **_k: [row])
+    monkeypatch.setattr(schedule_coordinator, "expire_scheduled_model_update", lambda *_a, **_k: pytest.fail("AWS may retry"))
+    scheduler = FakeScheduler()
+    result = schedule_coordinator.reconcile_update_schedules(
+        scheduler, league=ExpectedPointsLeague.NFL, desired_plans=[], now=now, **scheduler_args(),
+    )
+    assert result["cancelled"] == 0
+    assert scheduler.deleted == []
+
+
+@pytest.mark.parametrize("expired", [True, False])
+def test_expired_running_job_uses_atomic_retirement_result(monkeypatch, expired):
+    now = datetime(2026, 9, 6, 12, tzinfo=UTC)
+    row = dict(run_key="aws-scheduler:nfl:old", status="running",
+               scheduled_for=now - timedelta(hours=4), claimed_at=now - timedelta(hours=3),
+               aws_schedule_name="old")
+    monkeypatch.setattr(schedule_coordinator, "get_scheduled_model_updates", lambda *_a, **_k: [row])
+    calls = []
+    def expire(key, **kwargs):
+        calls.append((key, kwargs["now"]))
+        return expired  # False represents a concurrent fresh claim or completion.
+    monkeypatch.setattr(schedule_coordinator, "expire_scheduled_model_update", expire)
+    monkeypatch.setattr(schedule_coordinator, "set_scheduled_model_update_status", lambda *_a, **_k: pytest.fail("must not overwrite claim"))
+    scheduler = FakeScheduler()
+    result = schedule_coordinator.reconcile_update_schedules(
+        scheduler, league=ExpectedPointsLeague.NFL, desired_plans=[], now=now, **scheduler_args(),
+    )
+    assert calls == [(row["run_key"], now)]
+    assert result["cancelled"] == int(expired)
+    assert scheduler.deleted == ([("old", "training-updates")] if expired else [])
+
+
 def test_coordinator_backoff_is_weekly_offseason_and_six_hours_active():
     league = ExpectedPointsLeague.NFL
     now = datetime(2026, 3, 1, 5, tzinfo=UTC)
@@ -487,7 +525,7 @@ def test_nfl_schedule_fetch_is_fresh_bounded_and_restores_config(monkeypatch, fa
         if fail:
             raise RuntimeError('feed unavailable')
         return SimpleNamespace(to_dicts=lambda: [{
-            'season': 2026, 'week': 1, 'gameday': '2026-09-06', 'gametime': '13:00',
+            'game_id': '2026_1_A_B', 'season': 2026, 'week': 1, 'gameday': '2026-09-06', 'gametime': '13:00',
             'home_score': None, 'away_score': None,
         }])
     monkeypatch.setattr(nfl, 'load_schedules', load)
@@ -499,3 +537,53 @@ def test_nfl_schedule_fetch_is_fresh_bounded_and_restores_config(monkeypatch, fa
         assert games[0].week == 1
     assert {name: getattr(get_config(), name) for name in before} == before
     assert not schedule_coordinator._NFL_SCHEDULE_LOCK.locked()
+
+
+def test_final_slate_gets_grading_plan_after_availability_without_future_games():
+    league = ExpectedPointsLeague.NFL
+    kickoff = datetime(2026, 1, 5, 3, tzinfo=UTC)
+    finished = replace(game(league, kickoff, season=2025, week=18, completed=True), game_id="final")
+    plan = schedule_coordinator.build_grading_plan(
+        league, games=[finished], pending_ids={"final"}, now=kickoff + timedelta(hours=6),
+    )
+    assert plan.window_key == "grading"
+    assert plan.scheduled_for == kickoff + timedelta(hours=8)
+    assert plan.payload()["grading_only"] is True
+    assert (plan.season, plan.week) == (2025, 18)
+    assert schedule_coordinator.build_grading_plan(
+        league, games=[finished], pending_ids=set(), now=kickoff + timedelta(days=1),
+    ) is None
+    assert schedule_coordinator.build_grading_plan(
+        league, games=[replace(finished, completed=False)], pending_ids={"final"}, now=kickoff,
+    ) is None
+
+
+def test_pending_grading_prevents_weekly_offseason_sleep(monkeypatch):
+    observed = {}
+    monkeypatch.setattr(schedule_coordinator, "update_schedule_coordinator_state",
+                        lambda league, **kwargs: observed.update(kwargs))
+    now = datetime(2026, 2, 1, tzinfo=UTC)
+    schedule_coordinator._save_next_check(ExpectedPointsLeague.NFL, games=[], now=now, pending_grading=True)
+    assert observed["next_check_at"] == now + timedelta(hours=6)
+
+
+def test_coordinator_schedules_final_grading_and_keeps_checking(monkeypatch):
+    now = datetime.now(UTC)
+    monkeypatch.setattr(schedule_coordinator, "scheduler_configuration", lambda: {})
+    monkeypatch.setattr(schedule_coordinator.boto3, "client", lambda *_: object())
+    monkeypatch.setattr(schedule_coordinator, "get_schedule_coordinator_state", lambda *_: None)
+    monkeypatch.setattr(schedule_coordinator, "get_expected_points_picks", lambda *_a, **_k: [pick(now.year, 18, "final")])
+    monkeypatch.setattr(schedule_coordinator, "get_expected_points_results", lambda *_a, **_k: [])
+    monkeypatch.setattr(schedule_coordinator, "load_schedule", lambda league, **_k: [
+        replace(game(league, now - timedelta(hours=12), season=now.year, week=18, completed=True), game_id="final")
+    ])
+    plans, checks = [], []
+    def reconcile(_client, **kwargs):
+        plans.extend(kwargs["desired_plans"])
+        return {"scheduled": 1, "unchanged": 0, "cancelled": 0}
+    monkeypatch.setattr(schedule_coordinator, "reconcile_update_schedules", reconcile)
+    monkeypatch.setattr(schedule_coordinator, "_save_next_check", lambda *_a, **kw: checks.append(kw))
+    result = schedule_coordinator.handler({"job": schedule_coordinator.COORDINATOR_JOB}, None)
+    assert result["status"] == "success"
+    assert len(plans) == 2 and all(plan.window_key == "grading" for plan in plans)
+    assert all(check["pending_grading"] for check in checks)

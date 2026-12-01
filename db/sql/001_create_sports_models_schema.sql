@@ -538,4 +538,17 @@ select distinct on (year_week)
 from sports_models.cfb_expected_points_pick_updates
 order by year_week, write_time desc;
 
+-- Operational data is backend-only. Match the live private-schema access model.
+alter table sports_models.nfl_expected_points_picks enable row level security;
+alter table sports_models.nfl_expected_points_results enable row level security;
+alter table sports_models.nfl_expected_points_pick_updates enable row level security;
+alter table sports_models.cfb_expected_points_picks enable row level security;
+alter table sports_models.cfb_expected_points_results enable row level security;
+alter table sports_models.cfb_expected_points_pick_updates enable row level security;
+alter table sports_models.model_releases enable row level security;
+alter table sports_models.nba_first_basket_picks enable row level security;
+revoke all on schema sports_models from public, anon, authenticated;
+revoke all on all tables in schema sports_models from public, anon, authenticated;
+revoke all on all sequences in schema sports_models from public, anon, authenticated;
+
 commit;

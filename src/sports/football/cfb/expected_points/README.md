@@ -1,5 +1,8 @@
 # CFB Expected Points Model
 
+Start the notebook kernel at the repository root or anywhere beneath it. The bootstrap discovers the checkout
+and sets its working directory and import path; no machine-specific directory is required.
+
 The CFB expected-points notebook uses the shared expected-points training, tracking, grading, and Supabase
 persistence workflow. CFB-specific acquisition and feature preparation remain in this directory. Production notebook
 runs use strict validation, chronological training splits, and the direct CFBD client described in the repository
@@ -24,6 +27,10 @@ Score training defaults to 2018, with 2017 efficiency warmup. `history.py` owns 
 warmup (default: one year before training), and `excluded_history_seasons` defaults to `[2020]`. Exclusions apply
 before feed loading, Elo updates, and efficiency construction, so COVID games cannot enter any of those paths.
 The separate `efficiency_schedule` supplies warmup opponents without making warmup games score-training examples.
+Source coverage is independent of the training filter: `historical_sources.py` checks each requested year in the
+unfiltered archive and loads missing seasons, plus all years from 2024 onward, from CFBD. API-only and CSV-only
+histories retain their schema, API warmup stays outside score training, and explicit no-warmup configurations work.
+Warmup schedule overlaps prefer API rows and are deduplicated before validation.
 The workflow loads regular-season CFB games; its historical evidence does not cover bowls or playoffs.
 Explicit CFBD completion status masks unfinished scores before training, Elo and grading and excludes unfinished
 game statistics from efficiency history. Schedule rows are retained. Older status-free inputs retain their legacy
@@ -94,8 +101,11 @@ of adding one, and the training Lambda atomically claims its deterministic run i
 database transaction links the plan's generic `(model_key, update_id)` fields to the persisted CFB update row. It never
 uses API Gateway or an API key. With no published future game, weekly schedule-feed checks create no training run.
 Once next-season games are published outside the four-day horizon, one weekly offseason training run is created;
-inside four days, active cadence replaces it. Final-season picks are graded by that next successful notebook run, not
-by the coordinator.
+inside four days, active cadence replaces it. When ordinary training has stopped, a separate `grading` schedule
+sends the deployed trainer to grade completed saved picks without refitting or replacing them. It requires final
+scores and at least eight hours after kickoff, preserves pick versions, and links the result transaction to its
+plan. The coordinator keeps checking pending started picks and never writes grading rows itself. Automatic
+plan expiry waits three hours and uses an atomic SQL condition that protects recent claims and completed runs.
 
 ## On-demand refresh
 

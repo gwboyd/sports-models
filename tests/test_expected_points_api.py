@@ -1,5 +1,6 @@
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+import pytest
 
 from src.model_patterns.expected_points.types import ExpectedPointsLeague
 from src.sports.football import expected_points_api
@@ -64,6 +65,20 @@ def test_cfb_picks_returns_404_for_empty_database(monkeypatch):
     monkeypatch.setattr(expected_points_api, "get_expected_points_picks", lambda *_args, **_kwargs: [])
     client = make_client()
     assert client.get("/cfb-picks").status_code == 404
+
+
+@pytest.mark.parametrize("path, helper", [
+    ("/cfb-picks", "get_expected_points_picks"),
+    ("/cfb-pick-results", "get_expected_points_results"),
+])
+def test_read_errors_do_not_expose_database_details(monkeypatch, caplog, path, helper):
+    def fail(*_args, **_kwargs):
+        raise RuntimeError("private connection detail")
+    monkeypatch.setattr(expected_points_api, helper, fail)
+    response = make_client().get(path)
+    assert response.status_code == 500
+    assert "private connection detail" not in response.text
+    assert "database read failed" in caplog.text
 
 
 def test_update_rejects_explicit_week_and_write_flag(monkeypatch):
@@ -139,3 +154,16 @@ def test_interactive_notebook_client_is_rejected_before_submission(monkeypatch):
     result = make_client().post('/cfb-update-picks', headers={'client-name': 'notebook'})
     assert result.status_code == 422
     assert 'reserved' in result.json()['detail']
+
+
+def test_results_filters_are_validated_and_passed_to_database(monkeypatch):
+    calls = []
+    def get_results(league, **filters):
+        calls.append((league, filters))
+        return []
+    monkeypatch.setattr(expected_points_api, "get_expected_points_results", get_results)
+    client = make_client()
+    assert client.get("/cfb-pick-results?latest=true&season=2026&week=1").status_code == 404
+    assert calls == [(ExpectedPointsLeague.CFB, {"latest": True, "season": 2026, "week": 1})]
+    assert client.get("/cfb-pick-results?week=0").status_code == 422
+    assert client.get("/cfb-pick-results?season=not-a-year").status_code == 422

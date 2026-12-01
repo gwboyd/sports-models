@@ -10,9 +10,15 @@ Backend services for sports prediction models, deployed on AWS Lambda with SAM a
 
 The operational database schema is `sports_models`.
 
+Lambda images retain the CFB notebook's `games.csv` and `advanced_game_stats/` inputs. Other archived starter-pack
+datasets remain in the checkout but are excluded by `.dockerignore`, removing roughly 966 MiB of unused source data
+from the build context. Review those exclusions if a production workflow begins consuming another dataset.
+The retired NBA training notebook is preserved under `archive/nba/` and excluded from deployment. Its original
+datasets are unavailable; use the maintained NBA read/upload API and frontend independently of that archive.
+
 ## Setup
 
-Use Python `3.11.x` to match the Lambda container runtime.
+Use Python `3.11.5+` within the `3.11` series to match the Lambda container runtime and dependency requirements.
 
 Install `uv`, then create and activate the Python version pinned by `.python-version`:
 
@@ -45,7 +51,7 @@ Create the backend env file:
 cp .env.example .env
 ```
 
-Required values in `.env`:
+Configure these values in `.env` for the capabilities you use:
 
 - `ADMIN_API_KEY`
 - `FRONT_END_API_KEY`
@@ -62,6 +68,10 @@ For local development, also set:
 - `SUPABASE_SCHEMA=sports_models`
 
 Use the pooled Supabase Postgres connection string for `SUPABASE_DB_URL`.
+The app loads `.env` before importing database configuration. Missing or blank API keys disable that credential
+instead of preventing startup; protected routes still reject unconfigured keys when `LOCALHOST` is not `True`.
+Use distinct keys for different roles. `/health` remains available without API keys and does not check database health.
+`LOCALHOST=True` bypasses HTTP authentication for local development; the local servers bind to `127.0.0.1` by default.
 
 ## Database
 
@@ -88,13 +98,22 @@ This creates the `sports_models` schema and the tables/views used by the backend
 - `scheduled_model_updates`
 - `nba_first_basket_picks`
 
+The setup enables RLS on all operational tables and revokes schema/table/sequence access from `public`, `anon`, and
+`authenticated`. These tables are backend-only; no browser-role RLS policies are intended. The live sports-models
+schema was checked on 2026-11-13: all ten tables had RLS enabled and neither API role had schema or table/view access.
+
 Do not treat the setup file as an incremental production migration without reviewing its statements against
 the deployed schema. For an existing database, apply only the scoped, reviewed SQL required by the change.
 
 Expected-points reads and writes are league-aware and centralized in
 `src/utils/db/sports_models_db.py`. An update writes its run-history record, current picks, and any newly graded
 results in one transaction. If any part fails, the transaction rolls back instead of leaving a partial run.
-Initial Postgres connection failures receive a small number of bounded retries.
+`write_expected_points_run` is the single public expected-points writer; obsolete standalone write/delete helpers
+have been removed. Grading-only transactions can link a registered run without replacing picks or marking a new
+recipe live. Only a transaction that actually publishes picks sets a release's `first_pick_at`.
+Initial Postgres connection failures receive up to three attempts with a five-second libpq connection timeout per
+attempt and short backoffs. This is not a query timeout. API database failures log their exception on the server
+and return a generic error to clients.
 
 CFB pick and result tables also store nullable `home_conference` and `away_conference` metadata. Existing Supabase
 environments created before those fields were introduced require the scoped `alter table ... add column if not
@@ -132,6 +151,11 @@ and predictions. League-neutral football feature transforms live under `src/spor
 league adapters remain beside their NFL or CFB workflow. Shared HTTP schemas for the two expected-points APIs live
 in `src/sports/football/expected_points_schemas.py` rather than the application-wide utility layer.
 
+Start either football notebook's kernel anywhere inside the checkout. Its bootstrap discovers the repository root,
+changes to it, and makes `src` importable, without a machine-specific path. Started picks preserved outside a refresh
+remain unchanged in the update's audit comparison. Results win-rate fields are nullable: an empty or all-push record
+has no defined win percentage and is returned as `null`, while an actual all-loss record remains `0`.
+
 NFL ingestion is isolated in `src/sports/football/nfl/expected_points/data_loader.py`. It uses `nflreadpy` for
 play-by-play, weekly player statistics, schedules, and team metadata; selected Polars frames are converted to pandas
 at that boundary so model feature engineering remains pandas-based. The loader disables the client cache, preserves
@@ -144,6 +168,10 @@ ratings until both final scores are available. Explicit CFBD completion status a
 advanced statistics from training, ratings, efficiency history and grading; scheduled rows remain available for
 prediction. Score-model training coerces final scores to numeric values and excludes any game missing or invalid
 for either target. The current CFB workflow loads regular-season games; bowl/playoff performance is not covered.
+Historical source coverage is checked per season against the unfiltered CSV archive. Missing archive seasons and
+2024 onward are fetched from CFBD, including when the requested training window leaves no CSV rows. CSV-only
+histories keep their columns; API warmup games stay out of score training, and an explicit no-warmup configuration
+is supported. Archive/API overlaps are deduplicated by game ID before efficiency schedule validation.
 
 Available routes:
 
@@ -389,6 +417,14 @@ YEAR=2026` loads `CFBD_API_KEY` from the root `.env`, writes a deterministic CFB
 and caches its logos under `frontend/public/teams/cfb/`. `make sync-nfl-teams` mirrors the nflverse-data teams release
 used by the NFL loader. `make sync-football-teams YEAR=2026` refreshes both catalogs.
 
+### Pending native-library security upgrades
+
+The current Lambda Python 3.11 image uses Amazon Linux 2. Patched PyArrow 23.0.1 and Pillow 13.0.0 publish ARM64
+wheels requiring newer glibc than that image supplies. Keep their existing compatible pins until a coordinated
+runtime upgrade is approved and validated; do not deploy a requirements-only upgrade. The preferred path is the
+AWS Python 3.12 / Amazon Linux 2023 image, with a compatible pandas upgrade, fresh historical comparisons, and
+container import/API/notebook checks. Other audited dependencies have been upgraded to compatible patched versions.
+
 ## Local Development
 
 Run the backend directly:
@@ -596,11 +632,15 @@ name and `aws-scheduler:<league>:...` run identity cause both AWS and Supabase t
 Week transition is backend-gated. The coordinator keeps the currently published week active until every applicable
 schedule game is final and 5:00 AM Eastern has arrived on the morning after its last game date. It then opens the next
 same-season week. A new season switches to active cadence when its first week enters the four-day horizon. The
-next successful notebook run grades prior picks and atomically publishes its slate. If no future games have been
-published, the weekly coordinator check creates no training run. Once the next season's games exist but its first
-kickoff is more than four days away, one weekly offseason training run is scheduled; this also gives the normal
-notebook workflow a chance to grade the prior season's final picks. Four days before kickoff, active cadence replaces
-the weekly offseason run. The coordinator itself never writes picks, update history, or grading rows.
+next successful notebook run grades prior picks and atomically publishes its slate. Once the next season's games
+exist but its first kickoff is more than four days away, one weekly offseason training run is scheduled. Four days
+before kickoff, active cadence replaces the weekly offseason run. If ordinary training has stopped, completed,
+ungraded picks on the latest slate receive a `grading` schedule instead. The deployed trainer loads final scores,
+waits at least eight hours after kickoff, and grades the saved lines with their original versions without fitting
+or replacing predictions. A daily run identity permits another attempt when final data arrives later. Pending
+started picks keep coordinator checks active instead of sleeping for a week. Grading runs use
+`client_name='aws-scheduler-grading'` and link their update-history row in the same transaction as results.
+The coordinator itself never writes picks, update history, or grading rows.
 
 While a league has an eligible future week, it receives one training update at 5:00 AM Eastern every day through that
 week's final game date. Every date containing games also receives up to three window updates: one hour before the
@@ -624,6 +664,9 @@ Supabase retains their lifecycle for operations and a future frontend view. Samp
 events are available at `events/schedule-coordinator.json`, `events/scheduled-nfl-update.json`, and
 `events/scheduled-cfb-update.json`. SAM-local scheduled invocations remain read-only under the normal non-AWS write
 policy; only deployed Lambda runtimes write automatically.
+Automatic plans are marked missed only after three hours from the scheduled time and at least thirty minutes
+since the last claim. That expiry is conditional in SQL, so a fresh retry or completed transaction cannot be
+overwritten by the coordinator. Manual submissions use the same three-hour bound for `outcome_unconfirmed`.
 
 For each model, an empty `UNRELEASED.md` means no unprepared changes; a new version can already be prepared in
 `model-versions.json` and `releases/vN.N.md`. A non-empty draft uses the documented Markdown sections and either prepares

@@ -92,6 +92,12 @@ Spread and total candidates are ranked together by estimated resolved-win probab
 
 A **Lock** identifies a ranked weekly selection, not a guarantee. Historical comparisons guided these rules, but repeated experimentation and limited samples mean future profitability is not established.
 
+## Prediction updates and results
+
+During the active season, predictions refresh at 5:00 AM Eastern each day. On game days, additional refreshes run one hour before the first game in each occupied kickoff window: before 2:00 PM, 2:00–6:59 PM, and 7:00 PM or later, all Eastern. Offseason refreshes run weekly once a future slate is available. Times on the site use your device's timezone.
+
+Saved predictions are preserved during the 30-minute kickoff protection window, and no new prediction is created at or after kickoff. Completed games are graded during model updates. The accompanying grading update also checks final saved picks when prediction refreshes stop, without waiting for next season or changing the original predictions. It requires final scores and at least eight hours after kickoff. Each graded pick retains the recipe version that produced it. [Results](/models/nfl/results) show historical spread and total performance.
+
 ## Power rankings
 
 Power rankings are produced from the model's team-strength metrics without odds, rest, or other game-specific context. A separate win classifier simulates every team playing every other team at home and away.

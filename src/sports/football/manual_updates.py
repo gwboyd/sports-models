@@ -13,6 +13,7 @@ from botocore.config import Config
 
 from src.model_patterns.expected_points.types import ExpectedPointsLeague
 from src.model_patterns.expected_points.write_policy import is_aws_lambda_runtime
+from src.sports.football.update_timing import DELIVERY_EXPIRY
 from src.sports.football.schedule_coordinator import (
     ScheduledUpdatePlan,
     ensure_update_schedule,
@@ -33,7 +34,7 @@ from src.utils.db.sports_models_db import (
 LOGGER = logging.getLogger(__name__)
 # Conservative bound covering the configured one-hour Scheduler delivery window,
 # one-hour Lambda event age, and final 15-minute executions/retry overhead.
-OUTCOME_UNCONFIRMED_AFTER = timedelta(hours=3)
+OUTCOME_UNCONFIRMED_AFTER = DELIVERY_EXPIRY
 TERMINAL_STATUSES = {"completed", "cancelled", "missed"}
 
 

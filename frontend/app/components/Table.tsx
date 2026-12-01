@@ -74,29 +74,34 @@ export function Table<TData>({
                     border-b 
                     ${index === 0 ? "border-l" : ""} 
                     border-r 
-                    p-2 
-                    cursor-pointer 
+                    px-2
                     select-none 
                     hover:bg-slate-100
                     transition-colors 
                     duration-[100ms]
                   `}
-                  onClick={header.column.getToggleSortingHandler()}
+                  scope="col"
+                  aria-sort={header.column.getIsSorted() === "asc" ? "ascending" : header.column.getIsSorted() === "desc" ? "descending" : undefined}
                 >
-                  <div className="flex justify-center items-center gap-4">
+                  <button
+                    type="button"
+                    disabled={!header.column.getCanSort()}
+                    onClick={header.column.getToggleSortingHandler()}
+                    className="flex min-h-11 w-full items-center justify-center gap-4 disabled:cursor-default"
+                  >
                     {flexRender(
                       header.column.columnDef.header,
                       header.getContext()
                     )}
                     {header.column.getIsSorted() && (
-                      <span className="text-xs">
+                      <span aria-hidden="true" className="text-xs">
                         {{
                           asc: "▲",
                           desc: "▼",
                         }[header.column.getIsSorted() as string] ?? null}
                       </span>
                     )}
-                  </div>
+                  </button>
                 </th>
               ))}
             </tr>

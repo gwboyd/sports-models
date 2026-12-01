@@ -92,7 +92,7 @@ createServer((request, response) => {
     response.writeHead(401).end();
     return;
   }
-  const payload = payloads[request.url];
+  const payload = payloads[new URL(request.url, "http://127.0.0.1").pathname];
   if (!payload) {
     response.writeHead(404).end();
     return;

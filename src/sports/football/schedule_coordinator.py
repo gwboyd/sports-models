@@ -18,8 +18,11 @@ from botocore.exceptions import ClientError
 from src.model_patterns.expected_points.types import ExpectedPointsLeague
 from src.model_patterns.expected_points.versioning import ModelKey
 from src.sports.football.cfb.expected_points.cfbd_client import CFBDClient
+from src.sports.football.update_timing import DELIVERY_EXPIRY, STALE_CLAIM_AGE
 from src.utils.db.sports_models_db import (
+    expire_scheduled_model_update,
     get_expected_points_picks,
+    get_expected_points_results,
     get_schedule_coordinator_state,
     get_scheduled_model_updates,
     set_scheduled_model_update_status,
@@ -39,8 +42,7 @@ ROLLOVER_TIME = time(hour=5)
 DAILY_UPDATE_TIME = time(hour=5)
 PLANNER_LEAD = timedelta(minutes=15)
 PENDING_STATUSES = {"planned", "scheduled", "failed"}
-DELIVERY_GRACE = timedelta(minutes=30)
-STALE_CLAIM_AGE = timedelta(minutes=30)
+DELIVERY_GRACE = DELIVERY_EXPIRY
 _NFL_SCHEDULE_LOCK = Lock()
 
 
@@ -51,6 +53,9 @@ class ScheduledGame:
     week: int
     kickoff: datetime
     completed: bool
+    game_id: str | None = None
+    home_score: int | None = None
+    away_score: int | None = None
 
 
 @dataclass(frozen=True)
@@ -81,6 +86,7 @@ class ScheduledUpdatePlan:
             "season": self.season,
             "week": self.week,
             "run_key": self.run_key,
+            **({"grading_only": True} if self.window_key == "grading" else {}),
         }
 
     def record(self) -> dict[str, Any]:
@@ -142,6 +148,19 @@ def handler(event: Mapping[str, Any], context: Any) -> dict[str, Any]:
                 now=_planning_eligibility_time(now),
             )
             desired = build_update_plans(week_plan, now=now) if week_plan else []
+            results = get_expected_points_results(league, latest=True) if picks else []
+            pending_ids = {str(pick["game_id"]) for pick in picks} - {
+                str(result["game_id"]) for result in results
+            }
+            pending_started = any(
+                game.game_id in pending_ids and game.kickoff <= now for game in games
+            )
+            # Normal training already grades saved picks. Once that cadence stops,
+            # keep a small result-only job alive through the end of the season.
+            if not desired or (week_plan and week_plan.cadence == "offseason"):
+                grading = build_grading_plan(league, games=games, pending_ids=pending_ids, now=now)
+                if grading:
+                    desired.append(grading)
             result = reconcile_update_schedules(
                 scheduler_client,
                 league=league,
@@ -158,7 +177,7 @@ def handler(event: Mapping[str, Any], context: Any) -> dict[str, Any]:
                     "cancelled": result["cancelled"],
                 }
             )
-            _save_next_check(league, games=games, now=now)
+            _save_next_check(league, games=games, now=now, pending_grading=pending_started)
         except Exception as exc:
             LOGGER.exception("%s schedule planning failed", league.value.upper())
             failures.append(f"{league.value}: {exc}")
@@ -320,6 +339,30 @@ def build_update_plans(
     return sorted(plans, key=lambda plan: plan.scheduled_for)
 
 
+def build_grading_plan(
+    league: ExpectedPointsLeague,
+    *,
+    games: Sequence[ScheduledGame],
+    pending_ids: set[str],
+    now: datetime,
+) -> ScheduledUpdatePlan | None:
+    completed = [game for game in games if game.league is league
+                 and game.game_id in pending_ids and game.completed]
+    if not completed:
+        return None
+    # A registered grading run covers one saved slate, with a new daily key
+    # available if final scores arrive after the previous attempt.
+    season, week = max((game.season, game.week) for game in completed)
+    completed = [game for game in completed if (game.season, game.week) == (season, week)]
+    scheduled_for = max(_aware(now) + PLANNER_LEAD,
+                        max(game.kickoff for game in completed) + timedelta(hours=8))
+    return _make_plan(
+        league, season, week, window_key="grading",
+        game_date=scheduled_for.astimezone(EASTERN).date(), scheduled_for=scheduled_for,
+        kickoff_at=None, reason="grade completed saved picks without retraining",
+    )
+
+
 def _make_plan(
     league: ExpectedPointsLeague,
     season: int,
@@ -371,12 +414,7 @@ def reconcile_update_schedules(
             and _state_datetime(existing.get("claimed_at")) + STALE_CLAIM_AGE
             <= _aware(now).astimezone(UTC)
         ):
-            set_scheduled_model_update_status(
-                plan.run_key,
-                "failed",
-                error="Planner recovered a stale training claim",
-            )
-            existing = {**existing, "status": "failed"}
+            expire_scheduled_model_update(plan.run_key, now=_aware(now).astimezone(UTC))
         row = upsert_scheduled_model_update(plan.record())
         if row.get("status") in {"completed", "running"}:
             counts["unchanged"] += 1
@@ -397,32 +435,25 @@ def reconcile_update_schedules(
         if run_key in desired_by_key:
             continue
         status = str(row.get("status"))
-        if status == "running":
-            claimed_at = _state_datetime(row.get("claimed_at"))
-            if claimed_at + STALE_CLAIM_AGE <= compare_time:
-                set_scheduled_model_update_status(
-                    run_key,
-                    "missed",
-                    error="Training claim expired without a completed run",
+        if status not in PENDING_STATUSES | {"running"}:
+            continue
+        scheduled_for = _state_datetime(row.get("scheduled_for"))
+        if scheduled_for <= compare_time:
+            if compare_time >= scheduled_for + DELIVERY_GRACE and expire_scheduled_model_update(run_key, now=compare_time):
+                _delete_aws_schedule(
+                    scheduler_client, schedule_name=str(row["aws_schedule_name"]),
+                    schedule_group_name=schedule_group_name,
                 )
                 counts["cancelled"] += 1
             continue
-        if status not in PENDING_STATUSES:
-            continue
-        scheduled_for = _state_datetime(row.get("scheduled_for"))
-        if scheduled_for <= compare_time < scheduled_for + DELIVERY_GRACE:
+        if status == "running":
             continue
         _delete_aws_schedule(
             scheduler_client,
             schedule_name=str(row["aws_schedule_name"]),
             schedule_group_name=schedule_group_name,
         )
-        replacement_status = (
-            "missed"
-            if scheduled_for <= compare_time
-            else "cancelled"
-        )
-        set_scheduled_model_update_status(run_key, replacement_status)
+        set_scheduled_model_update_status(run_key, "cancelled")
         counts["cancelled"] += 1
     return counts
 
@@ -556,6 +587,7 @@ def _save_next_check(
     *,
     games: Sequence[ScheduledGame],
     now: datetime,
+    pending_grading: bool = False,
 ) -> None:
     future_kickoffs = [
         game.kickoff.astimezone(UTC)
@@ -566,7 +598,9 @@ def _save_next_check(
     ]
     update_schedule_coordinator_state(
         league,
-        next_check_at=next_coordinator_check(
+        next_check_at=min(now + timedelta(hours=6), next_coordinator_check(
+            league, games=games, now=now,
+        )) if pending_grading else next_coordinator_check(
             league,
             games=games,
             now=now,
@@ -644,6 +678,9 @@ def _load_nfl_schedule(now: datetime, *, timeout: int = 30) -> list[ScheduledGam
                     week=int(row["week"]),
                     kickoff=kickoff,
                     completed=home_score is not None and away_score is not None,
+                    game_id=str(row["game_id"]),
+                    home_score=home_score,
+                    away_score=away_score,
                 )
             )
         except (KeyError, TypeError, ValueError):
@@ -679,6 +716,9 @@ def _load_cfb_schedule(now: datetime, *, timeout: int = 30) -> list[ScheduledGam
                         and home_score is not None
                         and away_score is not None
                     ),
+                    game_id=str(row["id"]),
+                    home_score=home_score,
+                    away_score=away_score,
                 )
             )
         except (KeyError, TypeError, ValueError):

@@ -42,7 +42,7 @@ uv pip check
 ```
 
 ```sh
-uvicorn main:app --host 0.0.0.0 --port 3000 --reload --log-level warning
+uvicorn main:app --host 127.0.0.1 --port 3000 --reload --log-level warning
 ```
 
 ```sh
@@ -102,7 +102,10 @@ Scheduler jobs; the training Lambda executes their notebooks via the shared runt
 `src/model_patterns/expected_points/runtime.py`. Shared tracking helpers validate picks, preserve started games, calculate changes, and grade completed picks. `write_expected_points_run` persists the update record,
 current picks, and newly graded results in one transaction so a failed run cannot partially commit. For a scheduled
 run, that same transaction links `scheduled_model_updates.update_id` to the model-specific update-history row and
-marks the plan completed. Initial Postgres connection failures use bounded retries in `src/utils/postgres.py`.
+marks the plan completed. Initial Postgres connection failures use three attempts with a five-second libpq connection timeout per attempt
+in `src/utils/postgres.py`; this does not impose a query timeout. Load `.env` before importing database configuration.
+Missing or blank API keys disable only those credentials, and protected routes reject unconfigured keys outside
+`LOCALHOST=True`. Public database error responses remain generic; exception details belong in server logs.
 
 EventBridge invokes a 512 MB coordinator Lambda at 4:45 AM and noon Eastern. Its separate image command runs
 `src/sports/football/schedule_coordinator.py` from the same repository image without importing the FastAPI handler.
@@ -136,7 +139,10 @@ must fail. Research screens use fixed game populations and the existing walk-for
 later-season confirmation and disclosure of experiment selection. The current recipes use half-strength
 correction. CFB selects explosiveness, overall PPA, and success rate with pooled FCS effects; its separate efficiency
 schedule retains 2017 warmup opponents while score training starts in 2018. `CFBHistoryConfig` in `history.py`
-owns the training start and historical exclusions. Notebook overrides are `training_start_year`,
+owns the training start and historical exclusions. Source coverage is checked per season against the unfiltered archive,
+independently of the selected training start. Missing archive years and all years from 2024 onward load through CFBD;
+CSV-only and API-only histories must work. API warmup rows stay outside score training, overlapping warmup games
+are deduplicated before efficiency validation, and explicitly disabling warmup is valid. Notebook overrides are `training_start_year`,
 `feature_history_start_year`, and `excluded_history_seasons`; 2020 is excluded before feed loading, Elo updates,
 and efficiency calculations by default. Notebook metric selections must match the recipe; partial parameter overrides preserve
 league defaults. CFB completion status must exclude unfinished scores from training, Elo and grading and unfinished
@@ -183,7 +189,8 @@ and independent spread/total lock tags whenever either market qualifies.
 Keep the football hero limited to the game-search field; favorite management belongs in the Favorites section. The
 team manager uses a separately scrolling results region that resets to the top on each query so single matches remain
 visible above the mobile keyboard. Shared mobile overlays must remain anchored to `window.visualViewport` and lock
-document scrolling for the full open lifetime. Mobile lock rails must align their first card to the main content inset.
+document scrolling for the full open lifetime. Dialogs focus their search field, contain keyboard Tab navigation,
+close with Escape, and restore focus to their opener. Section labels must resolve to visible headings. Mobile lock rails must align their first card to the main content inset.
 Football kickoff labels must render in the browser device timezone. NFL and CFB both expose `date_time` as
 `America/New_York` wall time in `YYYY-MM-DD-HH:MM` format; convert raw CFBD UTC timestamps before persistence.
 Model-update timestamps also render in the device timezone and include the applicable daylight/standard abbreviation.
@@ -197,7 +204,9 @@ a neutral treatment for pushes and state outcomes in the expanded model details 
 For a graded current-slate game, replace kickoff information with a compact `Final` label and away/home final score in
 favorite, lock, mobile, and desktop presentations.
 Treat current-page result enrichment as supplemental so an upstream results failure does not prevent current picks
-from rendering; dedicated result routes should continue to surface non-404 failures.
+from rendering; dedicated result routes should continue to surface non-404 failures. Current-picks routes render
+empty states for API 404s. Filter historical results to current-slate keys on the server before passing client props.
+The frontend toolchain requires Node 20.19+, 22.12+, or 24+ as specified by its package engine range.
 Finalized spread markets must state the result from the picked team's perspective, such as `Final: SAC lost by 11`;
 finalized totals use only `Final: <combined score>`. Remove pregame-only detail from final favorite and lock surfaces
 while retaining model projection context in expandable or hover details.
@@ -305,11 +314,14 @@ SHAs remain per-run audit metadata and must never participate in baseline resolu
 Comparisons require identical profile, season, and game-key universes and use fixed-seed season-week block-bootstrap
 intervals for score, market, confidence, calibration, coverage, and lock-frequency output. Cached and report Parquet
 round trips must preserve structured trace columns, and notebook comparison objects expose lock changes directly.
-Zero-decision win rates are undefined/null rather than zero percent. Single-run reports include per-season records,
+Zero-decision win rates are undefined/null rather than zero percent, including public result summaries.
+Frontend summaries display `N/A` for those rates and retain `0%` for actual all-loss records. Single-run reports include per-season records,
 absolute block-bootstrap intervals, confidence AUC/calibration diagnostics, model-versus-market MAE benchmarks, and
 per-cutoff elapsed/cache timing. The CLI must log cutoff progress and ETA so long runs are observable.
 
-NFL and CFB notebooks remain first-class inspection surfaces. Keep their inspection cells focused on
+NFL and CFB notebooks remain first-class inspection surfaces. Their bootstrap resolves the checkout root from a
+kernel working directory inside the repository; never hard-code a user-specific path. Started picks retained outside
+a refresh must remain unchanged in the update audit comparison as well as in persistence. Keep their inspection cells focused on
 the current workflow and reusable examples; remove dated matchup scratch cells, duplicate previews, and retired no-op
 cells rather than retaining dead analysis scaffolding. They expose schedules, intermediate feature frames,
 the complete model `df`, configuration, health results, current predictions, and picks. Notebook helpers trace exact
@@ -425,7 +437,9 @@ the working file, and updates `model-versions.json`. Commit these with the model
 How It Works pages. Documentation, frontend, API-output, database, and infrastructure-only changes do not belong in
 the draft and keep the prepared versions unchanged.
 
-`.dockerignore` must exclude `.backtests/` as well as `.env` and other local artifacts. Git-ignore rules alone do
+`.dockerignore` must exclude `.backtests/` as well as `.env` and other local artifacts. It also excludes unused CFB
+starter-pack datasets from the Lambda image, retaining `games.csv` and `advanced_game_stats/`; revisit those
+exclusions whenever production data inputs change. Git-ignore rules alone do
 not keep reports, snapshots, caches, or environment directories out of Docker's `COPY . .` build context.
 
 The release workflow is **prepare on the feature branch, commit/merge once, then deploy clean main**.
@@ -510,7 +524,12 @@ planner creates one weekly offseason training run; inside four days it switches 
 league receives one daily training run at 5:00 AM Eastern through the date of that week's final game. Every game date independently receives up to three
 schedule-derived windows: one hour before the first game before 2:00 PM, one hour before the first 2:00-6:59 PM game,
 and one hour before the first game at or after 7:00 PM. Empty buckets are skipped; the rule does not depend on weekday.
-Completed picks, including a season's final games, are graded only by the next successful prediction run.
+Completed picks are graded during prediction updates or by a separate `grading` plan when ordinary training
+has stopped. `grade_saved_picks.py` runs only in the deployed trainer, uses final scores at least eight hours
+after kickoff, preserves pick versions and write times, and atomically links its result-only update row.
+Pending started picks keep coordinator checks active. Result-only transactions must not mark a recipe live; only
+publishing picks sets `first_pick_at`. The coordinator never writes grading rows. Automatic schedule expiry is a
+conditional database transition after three hours, protecting claims newer than thirty minutes and completed runs.
 
 EventBridge Scheduler is at-least-once. Stable schedule/run identities, the `scheduled_model_updates` atomic claim,
 the serialized training Lambda, and atomic `(model_key, update_id)` completion link jointly prevent duplicate notebook
@@ -594,3 +613,17 @@ shared earlier games, logs training-history differences, and retains original fu
 Each requested start must contain actual usable games; never silently relabel a shorter history. Record source
 coverage, exclusions, reconstruction policy, and both full-history fingerprints in the experiment design. See the
 canonical backtesting guide's training-history section for parameters and artifact semantics.
+
+## Audit follow-up maintenance
+
+- Results reads accept `latest`, `season`, and `week` filters. Current-slate pages request only the latest week;
+  server fetches time out after 20 seconds, or five seconds for supplemental results. Favorites fall back to
+  browser memory on localStorage failures and disclose their reload lifetime.
+- All sports-models tables have RLS enabled; schema/table/sequence privileges are revoked from `public`, `anon`,
+  and `authenticated`. No browser-role policies are intended for this backend-only schema. The guarded
+  transactional writer is the only public expected-points writer; standalone write/delete helpers are retired.
+- The obsolete NBA training notebook lives under `archive/nba/`, excluded from Lambda packaging. Its missing
+  datasets and unreliable evaluation are documented there; the maintained NBA read/upload routes remain active.
+- Python 3.11 must be at least 3.11.5 for the patched dependencies. PyArrow and Pillow security upgrades require
+  newer Linux wheels than the current Lambda image supports; coordinate a runtime/pandas upgrade and full
+  validation before changing those pins. Do not silently ship incompatible native dependencies.

@@ -17,6 +17,7 @@ def test_get_connection_retries_transient_operational_error(monkeypatch):
         assert result is connection
 
     assert connect.call_count == 2
+    assert connect.call_args.kwargs["connect_timeout"] == postgres.CONNECTION_TIMEOUT_SECONDS
     sleep.assert_called_once_with(0.5)
     connection.commit.assert_called_once()
     connection.close.assert_called_once()

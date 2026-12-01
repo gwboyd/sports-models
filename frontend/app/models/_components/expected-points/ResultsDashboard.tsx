@@ -8,12 +8,16 @@ function recordLabel(record: RecordSummary): string {
   return `${record.wins}–${record.losses}–${record.pushes}`;
 }
 
+function winRateLabel(record: RecordSummary): string {
+  return record.winPct === null ? "N/A" : `${record.winPct.toFixed(1)}%`;
+}
+
 function StatCard({ label, record }: { label: string; record: RecordSummary }) {
   return (
     <article className="rounded-lg border border-[var(--border)] bg-white p-3.5">
       <p className="text-xs font-bold uppercase tracking-wider text-[var(--muted)]">{label}</p>
       <p className="numbers-tabular mt-2 text-xl font-bold tracking-tight text-[var(--ink)]">{recordLabel(record)}</p>
-      <p className="numbers-tabular mt-1 text-sm font-semibold text-[var(--success)]">{record.winPct.toFixed(1)}% win rate</p>
+      <p className="numbers-tabular mt-1 text-sm font-semibold text-[var(--success)]">{winRateLabel(record)} win rate</p>
       <p className="mt-1 text-xs text-[var(--muted)]">{record.predictions} graded picks</p>
     </article>
   );
@@ -23,7 +27,7 @@ function WeekRecord({ title, record, locks }: { title: string; record: RecordSum
   return (
     <div>
       <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--muted)]">{title}</p>
-      <p className="numbers-tabular mt-1 font-semibold text-[var(--ink)]">{recordLabel(record)} <span className="font-normal text-[var(--muted)]">· {record.winPct.toFixed(1)}%</span></p>
+      <p className="numbers-tabular mt-1 font-semibold text-[var(--ink)]">{recordLabel(record)} <span className="font-normal text-[var(--muted)]">· {winRateLabel(record)}</span></p>
       <p className="numbers-tabular mt-1 text-xs text-[var(--muted)]">Locks {recordLabel(locks)}</p>
     </div>
   );
@@ -71,7 +75,7 @@ export function ResultsDashboard({ league, games, initialSeason }: { league: Foo
           {weeks.map((item) => <article key={`${item.season}-${item.week}`} className="rounded-lg border border-[var(--border)] bg-white p-3.5"><div className="mb-3 flex items-center justify-between"><strong>Week {item.week}</strong>{season === "all" ? <span className="text-xs font-semibold text-[var(--muted)]">{item.season}</span> : null}</div><div className="grid grid-cols-2 gap-3"><WeekRecord title="Spread" record={item.summary.spread} locks={item.summary.spreadLocks} /><WeekRecord title="Total" record={item.summary.total} locks={item.summary.totalLocks} /></div></article>)}
         </div>
         <div className="mt-3 hidden overflow-hidden rounded-lg border border-[var(--border)] bg-white md:block">
-          <table className="w-full text-left"><thead><tr className="border-b border-[var(--border)] bg-slate-50 text-xs uppercase tracking-wider text-[var(--muted)]"><th className="px-4 py-3">Season</th><th className="px-4 py-3">Week</th><th className="px-4 py-3">Spread</th><th className="px-4 py-3">Spread locks</th><th className="px-4 py-3">Total</th><th className="px-4 py-3">Total locks</th></tr></thead><tbody>{weeks.map((item) => <tr key={`${item.season}-${item.week}`} className="border-b border-slate-100 last:border-0"><td className="px-4 py-3 text-sm text-[var(--muted)]">{item.season}</td><td className="px-4 py-3 font-semibold">{item.week}</td><td className="numbers-tabular px-4 py-3">{recordLabel(item.summary.spread)} · {item.summary.spread.winPct.toFixed(1)}%</td><td className="numbers-tabular px-4 py-3">{recordLabel(item.summary.spreadLocks)}</td><td className="numbers-tabular px-4 py-3">{recordLabel(item.summary.total)} · {item.summary.total.winPct.toFixed(1)}%</td><td className="numbers-tabular px-4 py-3">{recordLabel(item.summary.totalLocks)}</td></tr>)}</tbody></table>
+          <table className="w-full text-left"><thead><tr className="border-b border-[var(--border)] bg-slate-50 text-xs uppercase tracking-wider text-[var(--muted)]"><th className="px-4 py-3">Season</th><th className="px-4 py-3">Week</th><th className="px-4 py-3">Spread</th><th className="px-4 py-3">Spread locks</th><th className="px-4 py-3">Total</th><th className="px-4 py-3">Total locks</th></tr></thead><tbody>{weeks.map((item) => <tr key={`${item.season}-${item.week}`} className="border-b border-slate-100 last:border-0"><td className="px-4 py-3 text-sm text-[var(--muted)]">{item.season}</td><td className="px-4 py-3 font-semibold">{item.week}</td><td className="numbers-tabular px-4 py-3">{recordLabel(item.summary.spread)} · {winRateLabel(item.summary.spread)}</td><td className="numbers-tabular px-4 py-3">{recordLabel(item.summary.spreadLocks)}</td><td className="numbers-tabular px-4 py-3">{recordLabel(item.summary.total)} · {winRateLabel(item.summary.total)}</td><td className="numbers-tabular px-4 py-3">{recordLabel(item.summary.totalLocks)}</td></tr>)}</tbody></table>
         </div>
       </section>
     </main>

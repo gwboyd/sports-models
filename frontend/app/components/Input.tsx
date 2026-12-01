@@ -11,7 +11,7 @@ export const Input = ({
   value: string | number;
   onChange: (value: string | number) => void;
   className?: string;
-} & InputHTMLAttributes<HTMLInputElement>) => {
+} & Omit<InputHTMLAttributes<HTMLInputElement>, "value" | "onChange">) => {
   return (
     <input
       value={value}

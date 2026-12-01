@@ -4,6 +4,16 @@
 .aws-sam
 .backtests/
 frontend/
+archive/
+# The production CFB notebook consumes games.csv and advanced_game_stats only.
+# Retain other historical datasets in Git, outside the Lambda image context.
+src/sports/football/cfb/starter_pack_data/advanced_season_stats/
+src/sports/football/cfb/starter_pack_data/drives/
+src/sports/football/cfb/starter_pack_data/game_stats/
+src/sports/football/cfb/starter_pack_data/plays/
+src/sports/football/cfb/starter_pack_data/season_stats/
+src/sports/football/cfb/starter_pack_data/conferences.csv
+src/sports/football/cfb/starter_pack_data/teams.csv
 tests/
 events/
 db/

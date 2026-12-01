@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { prepareCfbData, prepareNbaData, prepareNflData } from "@/app/lib/model-data";
+import { currentSlateResults, prepareCfbData, prepareNbaData, prepareNflData } from "@/app/lib/model-data";
 import { displaySpread } from "@/app/lib/formatting";
-import type { CFBPick, NBAFirstBasketPick, NFLPick, NFLResultsResponse } from "@/app/types/types";
+import type { CFBPick, GameResult, NBAFirstBasketPick, NFLPick, NFLResultsResponse } from "@/app/types/types";
 
 const basePick: NFLPick = {
   season: 2024,
@@ -60,6 +60,16 @@ const baseCfbPick: CFBPick = {
 };
 
 describe("model data preparation", () => {
+  it("sends only results matching the current slate to the browser", () => {
+    const graded: GameResult = { ...basePick, home_score: 24, away_score: 21, true_spread: -3, true_total: 45, correct_spread_play: "Home", correct_total_play: "Over" };
+    expect(currentSlateResults([basePick], [
+      graded,
+      { ...graded, year_week: "2023-1" },
+      { ...graded, game_id: "unrelated" },
+    ])).toEqual([graded]);
+    expect(currentSlateResults([basePick])).toEqual([]);
+  });
+
   it("sorts NFL games chronologically and locks by descending probability", () => {
     const later: NFLPick = { ...basePick, game_id: "later", date_time: "2024-09-08-16:00", spread_lock: 1, spread_win_prob: 60 };
     const earlier: NFLPick = { ...basePick, game_id: "earlier", date_time: "2024-09-08-10:00", spread_lock: 1, spread_win_prob: 70, total_lock: 1, total_win_prob: 58 };

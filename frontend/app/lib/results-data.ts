@@ -5,7 +5,7 @@ export type RecordSummary = {
   wins: number;
   losses: number;
   pushes: number;
-  winPct: number;
+  winPct: number | null;
 };
 
 export type ResultsSummary = {
@@ -21,7 +21,7 @@ function record(values: Array<number | null | undefined>): RecordSummary {
   const losses = values.filter((value) => value === 0).length;
   const pushes = values.filter((value) => value == null).length;
   const decided = wins + losses;
-  return { predictions: values.length, wins, losses, pushes, winPct: decided ? (100 * wins) / decided : 0 };
+  return { predictions: values.length, wins, losses, pushes, winPct: decided ? (100 * wins) / decided : null };
 }
 
 export function summarizeResults(games: GameResult[]): ResultsSummary {

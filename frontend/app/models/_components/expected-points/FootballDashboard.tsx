@@ -36,11 +36,11 @@ function useDeviceTimeZone(): string | undefined {
   return useSyncExternalStore(subscribeToTimeZone, getClientTimeZone, getServerTimeZone);
 }
 
-function SectionHeading({ title, description, action }: { title: string; description?: string; action?: React.ReactNode }) {
+function SectionHeading({ id, title, description, action }: { id: string; title: string; description?: string; action?: React.ReactNode }) {
   return (
     <div className="flex items-end justify-between gap-4">
       <div>
-        <h2 className="text-xl font-semibold tracking-tight text-[var(--ink)] sm:text-2xl">{title}</h2>
+        <h2 id={id} className="text-xl font-semibold tracking-tight text-[var(--ink)] sm:text-2xl">{title}</h2>
         {description ? <p className="mt-1 text-sm text-[var(--muted)]">{description}</p> : null}
       </div>
       {action}
@@ -249,7 +249,7 @@ export function FootballDashboard({ league, games, results = [] }: { league: Foo
   const [highlightedId, setHighlightedId] = useState<string | null>(null);
   const displayTimeZone = useDeviceTimeZone();
   const teamResultsRef = useRef<HTMLDivElement>(null);
-  const { favoriteIds, ready, update } = useFavoriteTeams(league);
+  const { favoriteIds, ready, persistent, update } = useFavoriteTeams(league);
   const resultsByGame = useMemo(() => new Map(results.map((result) => [gameResultKey(result), result])), [results]);
 
   const slateTeams = useMemo(() => getSlateTeams(games, league), [games, league]);
@@ -309,7 +309,7 @@ export function FootballDashboard({ league, games, results = [] }: { league: Foo
 
       <div className="mt-7 space-y-8">
         <section className="space-y-3" aria-labelledby="favorites-title">
-          <SectionHeading title="Favorites" description="Current-week matchups for your selected teams." action={<button type="button" onClick={() => setFavoritesOpen(true)} className="min-h-11 whitespace-nowrap text-sm font-semibold text-[var(--accent)]">Edit teams</button>} />
+          <SectionHeading id="favorites-title" title="Favorites" description="Current-week matchups for your selected teams." action={<button type="button" onClick={() => setFavoritesOpen(true)} className="min-h-11 whitespace-nowrap text-sm font-semibold text-[var(--accent)]">Edit teams</button>} />
           {!ready ? <div className="h-20 animate-pulse rounded-lg bg-slate-200" /> : favoriteIds.length === 0 ? (
             <button type="button" onClick={() => setFavoritesOpen(true)} className="flex min-h-20 w-full items-center justify-between gap-3 rounded-lg border border-dashed border-[var(--lock-border)] bg-white p-3.5 text-left hover:bg-[var(--accent-soft)]">
               <span><strong className="block text-[var(--ink)]">No favorite teams selected</strong><span className="mt-1 block text-sm text-[var(--muted)]">Select teams to keep their weekly matchups here.</span></span><span className="shrink-0 text-sm font-semibold text-[var(--accent)]">Select teams</span>
@@ -320,7 +320,7 @@ export function FootballDashboard({ league, games, results = [] }: { league: Foo
         </section>
 
         <section className="space-y-3" aria-labelledby="locks-title">
-          <SectionHeading title="Locks" description="Model-qualified spread and total picks, ordered by win probability." />
+          <SectionHeading id="locks-title" title="Locks" description="Model-qualified spread and total picks, ordered by win probability." />
           {locks.length === 0 ? <p className="rounded-lg border border-[var(--border)] bg-white p-3.5 text-sm text-[var(--muted)]">No locks are available for this slate.</p> : (
             <div className="hide-scrollbar -mr-4 flex snap-x snap-mandatory gap-3 overflow-x-auto pb-2 pr-4 md:mr-0 md:grid md:grid-cols-2 md:overflow-visible md:pr-0 xl:grid-cols-4">{locks.map((lock) => <LockCard key={lock.id} lock={lock} result={resultsByGame.get(gameResultKey(lock.game))} league={league} timeZone={displayTimeZone} />)}</div>
           )}
@@ -328,7 +328,7 @@ export function FootballDashboard({ league, games, results = [] }: { league: Foo
 
         <section className="space-y-4" aria-labelledby="games-title">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-            <SectionHeading title="All games" description="Tap a game on mobile or focus a pick on desktop to see the model forecast." />
+            <SectionHeading id="games-title" title="All games" description="Tap a game on mobile or focus a pick on desktop to see the model forecast." />
             {league === "cfb" ? (
               <label className="text-sm font-medium text-[var(--muted)]">Conference
                 <select value={conference} onChange={(event) => setConference(event.target.value)} className="ml-2 min-h-11 rounded-lg border border-[var(--border)] bg-white px-3 text-[var(--ink)]">
@@ -355,7 +355,7 @@ export function FootballDashboard({ league, games, results = [] }: { league: Foo
       {searchOpen ? (
         <OverlayPanel title={`Search ${leagueName} games`} description="Search by team, abbreviation, alias, or conference." onClose={() => setSearchOpen(false)}>
           <div className="flex h-full min-h-0 flex-col">
-            <Input autoFocus type="search" placeholder="Try 49ers, SF, SEC…" value={searchQuery} onChange={(value) => setSearchQuery(String(value))} />
+            <Input data-autofocus type="search" placeholder="Try 49ers, SF, SEC…" value={searchQuery} onChange={(value) => setSearchQuery(String(value))} />
             <div className="mt-3 min-h-0 flex-1 space-y-2 overflow-y-auto overscroll-contain pr-1">
               {searchResults.length === 0 ? <p className="py-8 text-center text-sm text-[var(--muted)]">No games match that search.</p> : searchResults.map((game) => (
                 <button key={game.game_id} type="button" onClick={() => selectSearchResult(game)} className="flex min-h-14 w-full items-center justify-between gap-3 rounded-lg border border-[var(--border)] px-3 py-2 text-left hover:border-[var(--lock-border)] hover:bg-[var(--accent-soft)]">
@@ -368,9 +368,9 @@ export function FootballDashboard({ league, games, results = [] }: { league: Foo
       ) : null}
 
       {favoritesOpen ? (
-        <OverlayPanel title="Manage favorite teams" description="Favorites are stored only on this device." onClose={() => { setFavoritesOpen(false); setTeamQuery(""); }}>
+        <OverlayPanel title="Manage favorite teams" description={persistent ? "Favorites are stored only on this device." : "Browser storage is unavailable. Favorites will last until this page is reloaded."} onClose={() => { setFavoritesOpen(false); setTeamQuery(""); }}>
           <div className="flex h-full min-h-0 flex-col">
-            <Input autoFocus type="search" placeholder="Search teams" value={teamQuery} onChange={(value) => setTeamQuery(String(value))} />
+            <Input data-autofocus type="search" placeholder="Search teams" value={teamQuery} onChange={(value) => setTeamQuery(String(value))} />
             <div ref={teamResultsRef} className="mt-3 min-h-0 flex-1 space-y-2 overflow-y-auto overscroll-contain pr-1">
               {visibleManagerTeams.length === 0 ? <p className="py-6 text-center text-sm text-[var(--muted)]">No teams match that search.</p> : visibleManagerTeams.map((team) => {
                 const checked = favoriteIds.includes(team.id);

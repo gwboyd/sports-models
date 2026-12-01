@@ -247,3 +247,37 @@ def test_active_claim_is_not_acknowledged_as_a_successful_retry(monkeypatch):
     monkeypatch.setattr(db, 'set_scheduled_model_update_status', lambda *_a, **_k: pytest.fail('active claim was overwritten'))
     with pytest.raises(RuntimeError, match='active claim'):
         scheduled_updates.run_scheduled_expected_points_update(scheduled_event())
+
+
+@pytest.mark.parametrize("registered_window", ["grading", "daily"])
+def test_grading_dispatch_requires_matching_plan_and_skips_notebook(monkeypatch, registered_window):
+    from src.utils.db import sports_models_db
+    from src.sports.football import grade_saved_picks as grading
+    monkeypatch.setattr(scheduled_updates, "is_aws_lambda_runtime", lambda: True)
+    monkeypatch.setattr(sports_models_db, "get_model_update_job", lambda *_: {
+        "trigger_source": "scheduler", "league": "nfl", "season": 2026,
+        "week": 1, "window_key": registered_window,
+    })
+    monkeypatch.setattr(sports_models_db, "claim_scheduled_model_update", lambda *_: "claimed")
+    monkeypatch.setattr(sports_models_db, "is_scheduled_model_update_completed", lambda *_: True)
+    monkeypatch.setattr(scheduled_updates, "_update_runner", lambda *_: lambda *_a, **_k: pytest.fail("no training"))
+    calls = []
+    def grade(league, **kwargs):
+        calls.append((league, kwargs))
+        return {"database_updated": True, "graded_games": 1}
+    monkeypatch.setattr(grading, "grade_saved_picks", grade)
+    event = scheduled_event(grading_only=True)
+    if registered_window != "grading":
+        with pytest.raises(ValueError, match="registered plan"):
+            scheduled_updates.run_scheduled_expected_points_update(event)
+        assert not calls
+    else:
+        result = scheduled_updates.run_scheduled_expected_points_update(event)
+        assert result["data"]["graded_games"] == 1
+        assert calls[0][1]["run_key"] == event["run_key"]
+
+
+def test_grading_dispatch_rejects_local_runtime(monkeypatch):
+    monkeypatch.setattr(scheduled_updates, "is_aws_lambda_runtime", lambda: False)
+    with pytest.raises(PermissionError, match="deployed plan"):
+        scheduled_updates.run_scheduled_expected_points_update(scheduled_event(grading_only=True))

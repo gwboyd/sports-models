@@ -25,9 +25,10 @@ function getEndpoint(): string {
   return endpoint;
 }
 
-export async function fetchApi<T>(path: string, revalidateSeconds = 300): Promise<T> {
+export async function fetchApi<T>(path: string, revalidateSeconds = 300, timeoutMs = 20_000): Promise<T> {
   const response = await fetch(`${getEndpoint()}/${path}`, {
     headers: { Authorization: process.env.AUTHORIZATION_TOKEN ?? "" },
+    signal: AbortSignal.timeout(timeoutMs),
     ...(process.env.NODE_ENV === "development"
       ? { cache: "no-store" as const }
       : { next: { revalidate: revalidateSeconds } }),
@@ -41,9 +42,9 @@ export async function fetchApi<T>(path: string, revalidateSeconds = 300): Promis
   return (await response.json()) as T;
 }
 
-export async function fetchOptionalApi<T>(path: string, revalidateSeconds = 300): Promise<T | null> {
+export async function fetchOptionalApi<T>(path: string, revalidateSeconds = 300, timeoutMs = 20_000): Promise<T | null> {
   try {
-    return await fetchApi<T>(path, revalidateSeconds);
+    return await fetchApi<T>(path, revalidateSeconds, timeoutMs);
   } catch (error) {
     if (error instanceof UpstreamApiError && error.status === 404) return null;
     throw error;
@@ -52,7 +53,7 @@ export async function fetchOptionalApi<T>(path: string, revalidateSeconds = 300)
 
 export async function fetchSupplementalApi<T>(path: string, revalidateSeconds = 300): Promise<T | null> {
   try {
-    return await fetchOptionalApi<T>(path, revalidateSeconds);
+    return await fetchOptionalApi<T>(path, revalidateSeconds, 5_000);
   } catch (error) {
     console.error("Supplemental model data unavailable; rendering without it", { path, error });
     return null;

@@ -53,9 +53,11 @@ If you prefer not to use `make`:
 npm run dev
 ```
 
-The frontend dev server runs at `http://127.0.0.1:5173`, leaving port `3000` available for FastAPI.
+The frontend dev server binds to `127.0.0.1:5173`, leaving port `3000` available for FastAPI. Use SSH forwarding
+to reach it from another machine.
 
-Next.js 16 requires Node.js `20.9` or newer.
+The complete frontend toolchain requires Node.js `20.19+` on Node 20, `22.12+` on Node 22, or Node 24 and newer.
+The package engine range includes the test tools' requirements as well as Next.js.
 
 Useful routes:
 
@@ -93,6 +95,8 @@ its own blue outline. The same market-level blue outline identifies locks in mob
 
 Favorites are device-local and stored under `sports-models:favorites:v1`, separated by league. Search covers the
 current league slate and matches team names, abbreviations, aliases, and CFB conferences.
+If browser storage is blocked or full, favorites remain usable in memory until reload and the manager explains
+that they cannot be saved. Both storage reads and writes are guarded.
 Favorite cards with a qualifying spread and/or total use the same light-blue outline as lock cards and display a
 separate compact tag for each qualifying market.
 When a current-slate game has a graded result, every presentation of its individual market pick uses a green win or
@@ -103,6 +107,12 @@ Graded cards replace their now-obsolete kickoff label with a compact `Final` sta
 This applies to favorites, lock cards, mobile game cards, and the desktop game-status column.
 Current-picks pages treat results as supplemental data, so they still render ungraded picks if that request temporarily
 fails; the dedicated results pages continue to surface non-404 upstream failures.
+Current-slate pages render an empty state for a picks API `404`, including NBA. The football server pages filter
+graded results to matching current-slate keys before passing them to the browser, avoiding historical payload growth
+in the client props. They request `?latest=true` so historical rows are also excluded from the upstream response.
+Results endpoints additionally accept validated `season` and `week` filters; omitted filters retain the full-history
+response used by dedicated results pages. Server requests have a 20-second deadline, shortened to five seconds
+for supplemental current-slate results so a stalled results service cannot hold up picks indefinitely.
 Each finalized market states the relevant actual result in plain text: spreads use the picked team's perspective,
 such as `Final: SAC lost by 11` or `Final: NDSU won by 26`, while totals show only the combined score, such as
 `Final: 66`. Final favorite and lock surfaces omit their pregame-only detail blocks; expandable and hover details
@@ -111,6 +121,9 @@ The slate header exposes only the game-search field; favorite-team management op
 `Edit teams` action. The manager keeps its search field fixed above an independently scrolling result list and resets
 that list to the top whenever the query changes. Mobile sheets lock the document for their full open lifetime and
 follow the browser's visual viewport, keeping filtered results above the iOS software keyboard.
+Dialogs move focus to their search field, contain Tab/Shift+Tab navigation, close with Escape, and restore focus to
+the opener. Section labels reference their visible headings. The NBA table supports keyboard sorting with announced
+sort direction; its bankroll accepts only finite, nonnegative numbers and preserves other URL parameters.
 
 Team metadata is generated into `app/generated/cfb-teams.json` and `app/generated/nfl-teams.json`; the shared resolver
 in `app/lib/team-data.ts` consumes those files at build time. Logo images are cached under
@@ -140,7 +153,8 @@ to the frontend.
 The results routes use the existing pick-results responses. They calculate season-specific summaries from graded game
 rows, keep the selected season in `?season=`, and show a designed empty state when results are not available. Summary
 cards lead with spread and total locks, followed by all spread and total picks; there is no separate predicted-games
-tile because every metric already includes its graded-pick count. Public explanations are maintained in
+tile because every metric already includes its graded-pick count. Records without a win or loss show `N/A`, including
+all-push records; the API represents those win rates as `null`. Public explanations are maintained in
 `content/nfl-how-it-works.md` and `content/cfb-how-it-works.md`, served at each league's How It Works route and linked
 from its navigation. Both pages use `ModelMethodology`, preserving nested headings, lists, links, inline code, and
 responsive Markdown images. The NFL explanation retains the detailed former production Info-page content.
@@ -200,8 +214,8 @@ Keep `frontend` as the Vercel project root and allow Vercel to detect Next.js. S
 NFL, CFB, and NBA pages render at request time while their backend data is cached for
 five minutes. This keeps deployments independent of backend availability.
 
-The CFB games page fetches the current slate only. Its results route handles a missing result set as an empty state,
-allowing the first season to launch before graded data exists.
+The football games pages fetch the current slate and supplemental results. Their results routes handle a missing
+result set as an empty state, allowing the first season to launch before graded data exists.
 
 ## Generated API types
 
@@ -209,3 +223,7 @@ Regenerate `app/types/generated/openapi.ts` with `npm run codegen` against the c
 The generated contract includes admin-only asynchronous current-slate update submission and
 `GET /model-update-jobs/{run_key}`. These operational endpoints are not called by the public frontend; keep its
 existing read-only credentials and UI.
+
+The scoped `@typescript-eslint/typescript-estree` minimatch override supplies the patched 11.x matcher while
+upstream still requires vulnerable 10.x. Remove the override when upstream accepts a patched release. Validate
+with lint, TypeScript, unit tests, and the browser suite after changing it.

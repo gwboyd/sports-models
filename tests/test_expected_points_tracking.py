@@ -86,6 +86,17 @@ def test_started_locks_absent_from_new_predictions_still_consume_weekly_capacity
     )
     assert run.picks["game_id"].tolist() == ["future"]
     assert run.picks[["spread_lock", "total_lock"]].sum().sum() == 0
+    assert run.pick_changes_games == ["future"]
+    assert run.play_changes_games == ["future"]
+    assert "started" not in run.differences["game_id"].tolist()
+
+
+@pytest.mark.parametrize("column", ["game_id", "week"])
+def test_missing_pick_keys_are_rejected_before_string_conversion(column):
+    row = pick()
+    row[column] = None
+    with pytest.raises(ValueError, match="null required values"):
+        validate_pick_frame(pd.DataFrame([row]))
 
 
 def test_tracking_does_not_drop_model_readiness_before_ranking():

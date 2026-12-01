@@ -454,7 +454,7 @@ export interface components {
             /** Spread Pushes */
             spread_pushes: number;
             /** Spread Win Pct */
-            spread_win_pct: number;
+            spread_win_pct: number | null;
             /** Spread Lock Predictions */
             spread_lock_predictions: number;
             /** Spread Lock Wins */
@@ -464,7 +464,7 @@ export interface components {
             /** Spread Lock Pushes */
             spread_lock_pushes: number;
             /** Spread Lock Win Pct */
-            spread_lock_win_pct: number;
+            spread_lock_win_pct: number | null;
             /** Total Wins */
             total_wins: number;
             /** Total Losses */
@@ -472,7 +472,7 @@ export interface components {
             /** Total Pushes */
             total_pushes: number;
             /** Total Win Pct */
-            total_win_pct: number;
+            total_win_pct: number | null;
             /** Total Lock Predictions */
             total_lock_predictions: number;
             /** Total Lock Wins */
@@ -482,7 +482,7 @@ export interface components {
             /** Total Lock Pushes */
             total_lock_pushes: number;
             /** Total Lock Win Pct */
-            total_lock_win_pct: number;
+            total_lock_win_pct: number | null;
         };
         /** PickResultsResponse */
         PickResultsResponse: {
@@ -498,6 +498,10 @@ export interface components {
             msg: string;
             /** Error Type */
             type: string;
+            /** Input */
+            input?: unknown;
+            /** Context */
+            ctx?: Record<string, never>;
         };
     };
     responses: never;
@@ -570,7 +574,11 @@ export interface operations {
     };
     get_pick_results_nfl_pick_results_get: {
         parameters: {
-            query?: never;
+            query?: {
+                latest?: boolean;
+                season?: number | null;
+                week?: number | null;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -584,6 +592,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PickResultsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -656,7 +673,11 @@ export interface operations {
     };
     get_pick_results_cfb_pick_results_get: {
         parameters: {
-            query?: never;
+            query?: {
+                latest?: boolean;
+                season?: number | null;
+                week?: number | null;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -670,6 +691,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PickResultsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

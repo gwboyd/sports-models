@@ -86,7 +86,7 @@ During the active season, scheduled refreshes run daily at 5:00 AM Eastern. On g
 
 Saved picks are preserved when their games enter the 30-minute kickoff protection window. No new prediction is created at or after kickoff. The site displays kickoff and update times in your device's timezone.
 
-Completed games are graded on the next successful model update. [Results](/models/cfb/results) show historical spread and total performance. A pick keeps the version that generated it even when a newer model later grades the result.
+Completed games are graded on the next successful model update. The accompanying grading update also checks final saved picks when prediction refreshes have stopped, so the last slate can be graded without waiting for next season. It requires final scores and at least eight hours after kickoff, and leaves the original predictions unchanged. [Results](/models/cfb/results) show historical spread and total performance. A pick keeps the version that generated it even when a newer model later grades the result.
 
 ## Limits of historical evaluation
 

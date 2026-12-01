@@ -25,6 +25,24 @@ test("game search finds the current slate", async ({ page }) => {
   await expect(page.getByRole("dialog")).toContainText("HOME");
 });
 
+test("dialogs contain keyboard focus and return it to the opener", async ({ page }) => {
+  await page.goto("/models/nfl");
+  const opener = page.getByRole("button", { name: "Search games" });
+  await opener.click();
+  const dialog = page.getByRole("dialog", { name: "Search NFL games" });
+  await expect(dialog).toBeVisible();
+  await expect(page.getByPlaceholder("Try 49ers, SF, SEC…")).toBeFocused();
+  const close = dialog.getByRole("button", { name: "Close" });
+  await close.focus();
+  await page.keyboard.press("Shift+Tab");
+  expect(await dialog.evaluate((element) => element.contains(document.activeElement))).toBe(true);
+  await page.keyboard.press("Tab");
+  await expect(close).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(opener).toBeFocused();
+});
+
 test("favorites are saved across reloads", async ({ page }) => {
   await page.goto("/models/nfl");
   await page.getByRole("button", { name: "Edit teams" }).click();
@@ -50,6 +68,23 @@ test("favorites are saved across reloads", async ({ page }) => {
   await expect(favoriteCard.locator("[data-favorite-market='total']")).toHaveClass(/border-\[var\(--danger\)\]/);
   await expect(favoriteCard.locator("[data-favorite-market='total']")).toHaveAttribute("data-outcome", "loss");
 });
+
+for (const operation of ["getItem", "setItem"] as const) {
+  test(`favorites work when storage ${operation} throws`, async ({ page }) => {
+    await page.addInitScript((method) => {
+      Storage.prototype[method] = () => { throw new DOMException("Storage unavailable", "SecurityError"); };
+    }, operation);
+    await page.goto("/models/nfl");
+    await page.getByRole("button", { name: "Edit teams" }).click();
+    await page.getByPlaceholder("Search teams").fill("Home");
+    const checkbox = page.getByRole("checkbox", { name: "Favorite Home" });
+    await checkbox.check();
+    await expect(checkbox).toBeChecked();
+    await expect(page.getByRole("dialog")).toContainText("until this page is reloaded");
+    await page.getByRole("button", { name: "Close" }).click();
+    await expect(page.locator("[aria-labelledby='favorites-title'] article")).toContainText("HOME");
+  });
+}
 
 test("results support shareable season selection and CFB empty state", async ({ page }) => {
   await page.goto("/models/nfl/results?season=2024");
@@ -93,6 +128,15 @@ test("NBA route preserves the bankroll workflow", async ({ page }) => {
   await expect(page.locator("input")).toHaveValue("500");
   await page.locator("input").fill("800");
   await expect(page).toHaveURL(/\/models\/nba\?bankroll=800$/);
+});
+
+test("NBA rejects invalid bankroll URLs and preserves unrelated parameters", async ({ page }) => {
+  for (const bankroll of ["NaN", "Infinity", "-100"]) {
+    await page.goto(`/models/nba?bankroll=${bankroll}&view=test`);
+    await expect(page.getByLabel("Bankroll")).toHaveValue("0");
+  }
+  await page.getByLabel("Bankroll").fill("800");
+  await expect(page).toHaveURL(/bankroll=800&view=test$/);
 });
 
 test("primary pages do not create horizontal document overflow on mobile", async ({ page }) => {

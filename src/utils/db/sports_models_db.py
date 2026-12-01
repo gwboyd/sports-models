@@ -12,6 +12,7 @@ from src.model_patterns.expected_points.versioning import (
     parse_version,
 )
 from src.model_patterns.expected_points.write_policy import is_aws_lambda_runtime
+from src.sports.football.update_timing import DELIVERY_EXPIRY, STALE_CLAIM_AGE
 from src.utils.postgres import (
     get_connection,
     get_schema,
@@ -285,15 +286,28 @@ def get_expected_points_picks(
         return list(cur.fetchall())
 
 
-def get_expected_points_results(league: ExpectedPointsLeague | str) -> list[dict[str, Any]]:
+def get_expected_points_results(
+    league: ExpectedPointsLeague | str, *, latest: bool = False,
+    season: int | None = None, week: int | None = None,
+) -> list[dict[str, Any]]:
     columns = _result_columns(league)
+    conditions: list[str] = []
+    params: list[int | str] = []
+    if latest:
+        conditions.append(f"year_week in (select year_week from {_table(league, 'latest_picks')})")
+    for column, value in (("season", season), ("week", week)):
+        if value is not None:
+            conditions.append(f"{column} = %s")
+            params.append(value if column == "season" else str(value))
+    where = "where " + " and ".join(conditions) if conditions else ""
     query = f"""
         select {', '.join(columns)}
         from {_table(league, 'results')}
+        {where}
         order by season desc, cast(week as integer) desc, date_time asc, game_id asc
     """
     with get_connection() as conn, conn.cursor() as cur:
-        cur.execute(query)
+        cur.execute(query, tuple(params))
         return list(cur.fetchall())
 
 
@@ -593,6 +607,30 @@ def set_scheduled_model_update_status(
             raise ValueError(f"Unknown scheduled update run key: {run_key}")
 
 
+def expire_scheduled_model_update(run_key: str, *, now: datetime) -> bool:
+    """Retire an automatic delivery only after its full retry window and claim.
+
+    Check the current row atomically: the planner's earlier snapshot can become
+    stale while the trainer claims or completes a job.
+    """
+    with get_connection() as conn, conn.cursor() as cur:
+        cur.execute(
+            f"""
+            update {SCHEMA}.scheduled_model_updates
+            set status = 'missed',
+                last_error = 'Delivery window expired without a completed run',
+                updated_at = now()
+            where run_key = %s and trigger_source = 'scheduler'
+              and status in ('planned', 'scheduled', 'failed', 'running')
+              and update_id is null
+              and scheduled_for <= %s
+              and (claimed_at is null or claimed_at <= %s)
+            """,
+            (run_key, now - DELIVERY_EXPIRY, now - STALE_CLAIM_AGE),
+        )
+        return cur.rowcount == 1
+
+
 def claim_scheduled_model_update(
     league: ExpectedPointsLeague | str,
     run_key: str,
@@ -773,6 +811,7 @@ def write_expected_points_run(
     results: Iterable[dict[str, Any]] = (),
     *,
     write_authorized: bool = False,
+    run_key: str | None = None,
 ) -> datetime:
     if not is_aws_lambda_runtime() and not write_authorized:
         raise PermissionError(
@@ -820,7 +859,7 @@ def write_expected_points_run(
         # A release becomes live only after code running in the real deployed
         # Lambda writes picks. Explicitly authorized local writes are useful for
         # recovery/testing but must never publish a release implicitly.
-        if is_aws_lambda_runtime():
+        if is_aws_lambda_runtime() and pick_records:
             cur.execute(
                 f"""
                 update {SCHEMA}.model_releases
@@ -829,7 +868,7 @@ def write_expected_points_run(
                 """,
                 (write_time, release_key, expected_model_version),
             )
-        scheduled_run_key = os.getenv("EXPECTED_POINTS_RUN_KEY")
+        scheduled_run_key = run_key or os.getenv("EXPECTED_POINTS_RUN_KEY")
         if scheduled_run_key:
             _complete_scheduled_model_update(
                 cur,
@@ -840,45 +879,6 @@ def write_expected_points_run(
                 int(update_record["week"]),
             )
         return persisted_time
-
-
-def upsert_expected_points_picks(
-    league: ExpectedPointsLeague | str,
-    picks: Iterable[dict[str, Any]],
-) -> None:
-    records = normalize_records(picks)
-    if not records:
-        return
-    with get_connection() as conn, conn.cursor() as cur:
-        _upsert_picks(cur, league, records)
-
-
-def upsert_expected_points_results(
-    league: ExpectedPointsLeague | str,
-    results: Iterable[dict[str, Any]],
-) -> None:
-    records = normalize_records(results)
-    if not records:
-        return
-    with get_connection() as conn, conn.cursor() as cur:
-        _upsert_results(cur, league, records)
-
-
-def insert_expected_points_pick_update(
-    league: ExpectedPointsLeague | str,
-    result: dict[str, Any],
-) -> datetime:
-    write_time = _parse_write_time(result.get("write_time") or datetime.now(timezone.utc))
-    record = _prepare_update_record(result, write_time)
-    with get_connection() as conn, conn.cursor() as cur:
-        return _insert_pick_update(cur, league, record)
-
-
-def clear_expected_points_data(league: ExpectedPointsLeague | str) -> None:
-    with get_connection() as conn, conn.cursor() as cur:
-        cur.execute(f"truncate table {_table(league, 'picks')}")
-        cur.execute(f"truncate table {_table(league, 'pick_updates')} restart identity")
-        cur.execute(f"truncate table {_table(league, 'results')}")
 
 
 def get_nba_first_basket_picks() -> list[dict[str, Any]]:

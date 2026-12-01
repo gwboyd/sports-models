@@ -11,6 +11,7 @@ from dotenv import load_dotenv
 from mangum import Mangum
 from typing import List
 
+load_dotenv()
 
 from src.sports.football.nfl.expected_points import handler as nfl_expected_points_handler
 from src.sports.football.cfb.expected_points import handler as cfb_expected_points_handler
@@ -20,8 +21,6 @@ from src.sports.football.scheduled_updates import (
     run_scheduled_expected_points_update,
 )
 from src.sports.basketball.nba.first_basket_model import handler as nba_first_basket_handler
-
-load_dotenv()
 
 logging.basicConfig(
     level=logging.INFO,
@@ -46,15 +45,19 @@ READ_API_KEY = os.getenv("READ_API_KEY")
 NBA_API_KEY = os.getenv("NBA_API_KEY")
 AWS_API_KEY = os.getenv("AWS_API_KEY")
 
-def hash_key(key):
+def hash_key(key: str) -> str:
     return hashlib.sha256(key.encode()).hexdigest()
 
 API_KEYS = {
-    hash_key(ADMIN_API_KEY): ["admin"],
-    hash_key(FRONT_END_API_KEY): ["read"],
-    hash_key(READ_API_KEY): ["read"],
-    hash_key(NBA_API_KEY): ["nba", "read"],
-    hash_key(AWS_API_KEY): ["admin"]
+    hash_key(key.strip()): permissions
+    for key, permissions in (
+        (ADMIN_API_KEY, ["admin"]),
+        (FRONT_END_API_KEY, ["read"]),
+        (READ_API_KEY, ["read"]),
+        (NBA_API_KEY, ["nba", "read"]),
+        (AWS_API_KEY, ["admin"]),
+    )
+    if key and key.strip()
 }
 
 api_key_header = APIKeyHeader(name="Authorization", auto_error=False)
@@ -109,20 +112,6 @@ def require_permission(*required_permissions: str):
     
 
 
-class UnicornException(Exception):
-    def __init__(self, name: str):
-        self.name = name
-
-@app.exception_handler(UnicornException)
-def unicorn_exception_handler(request: Request, exc: UnicornException):
-    result_info = {
-        "url": exc.name,
-        "valid_request": "False",
-        "error_message": "err: {0}".format(exc),
-    }
-    result_response = {"meta": result_info, "result": {}}
-    return JSONResponse(status_code=400, content=result_response)
-
 app.include_router(nfl_expected_points_handler.picks, dependencies=[Depends(require_permission("read"))])
 app.include_router(nfl_expected_points_handler.pick_results, dependencies=[Depends(require_permission("read"))])
 app.include_router(nfl_expected_points_handler.update, dependencies=[Depends(require_permission())])
@@ -141,7 +130,7 @@ app.include_router(nba_first_basket_handler.picks, dependencies=[Depends(require
 if __name__ == "__main__":
     uvicorn.config.logger.error("Started server...")
     uvicorn.run(
-        app, host="0.0.0.0", port=int(os.getenv("PORT", "3000")), access_log=False
+        app, host="127.0.0.1", port=int(os.getenv("PORT", "3000")), access_log=False
     )
 
 
@@ -158,10 +147,3 @@ def handler(event, context):
         )
         return run_scheduled_expected_points_update(event)
     return api_handler(event, context)
-
-# uvicorn main:app --host 0.0.0.0 --port 3000 --reload --log-level warning
-
-
-# sam local invoke "FastAPILambdaFunction"
-# sam local start-api
-# sam local invoke FastAPILambdaFunction -e events/get-health-event.json  

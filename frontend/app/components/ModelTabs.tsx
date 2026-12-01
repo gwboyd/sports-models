@@ -25,7 +25,7 @@ export function ModelTabs() {
             key={tab.label}
             href={tab.href}
             aria-current={isActive ? "page" : undefined}
-            className={`flex min-h-10 items-center justify-center rounded-md px-3.5 py-1.5 text-sm font-semibold transition-colors ${
+            className={`flex min-h-11 items-center justify-center rounded-md px-3.5 py-1.5 text-sm font-semibold transition-colors ${
               isActive
                 ? "bg-white text-[var(--ink)] shadow-sm"
                 : "text-[var(--muted)] hover:bg-white/70 hover:text-[var(--ink)]"
