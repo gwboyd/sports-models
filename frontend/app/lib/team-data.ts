@@ -18,45 +18,8 @@ export type TeamIdentity = {
 
 type GeneratedTeam = Omit<TeamIdentity, "league">;
 
-type TeamSeed = [id: string, displayName: string, abbreviation: string, aliases: string[]];
-
-const nflTeamSeeds: TeamSeed[] = [
-  ["ari", "Arizona Cardinals", "ARI", ["Arizona", "Cardinals"]],
-  ["atl", "Atlanta Falcons", "ATL", ["Atlanta", "Falcons"]],
-  ["bal", "Baltimore Ravens", "BAL", ["Baltimore", "Ravens"]],
-  ["buf", "Buffalo Bills", "BUF", ["Buffalo", "Bills"]],
-  ["car", "Carolina Panthers", "CAR", ["Carolina", "Panthers"]],
-  ["chi", "Chicago Bears", "CHI", ["Chicago", "Bears"]],
-  ["cin", "Cincinnati Bengals", "CIN", ["Cincinnati", "Bengals"]],
-  ["cle", "Cleveland Browns", "CLE", ["Cleveland", "Browns"]],
-  ["dal", "Dallas Cowboys", "DAL", ["Dallas", "Cowboys"]],
-  ["den", "Denver Broncos", "DEN", ["Denver", "Broncos"]],
-  ["det", "Detroit Lions", "DET", ["Detroit", "Lions"]],
-  ["gb", "Green Bay Packers", "GB", ["Green Bay", "Packers"]],
-  ["hou", "Houston Texans", "HOU", ["Houston", "Texans"]],
-  ["ind", "Indianapolis Colts", "IND", ["Indianapolis", "Colts"]],
-  ["jax", "Jacksonville Jaguars", "JAX", ["Jacksonville", "Jaguars"]],
-  ["kc", "Kansas City Chiefs", "KC", ["Kansas City", "Chiefs"]],
-  ["lv", "Las Vegas Raiders", "LV", ["Las Vegas", "Raiders", "Oakland"]],
-  ["lac", "Los Angeles Chargers", "LAC", ["Chargers", "LA Chargers"]],
-  ["lar", "Los Angeles Rams", "LA", ["LAR", "Rams", "LA Rams"]],
-  ["mia", "Miami Dolphins", "MIA", ["Miami", "Dolphins"]],
-  ["min", "Minnesota Vikings", "MIN", ["Minnesota", "Vikings"]],
-  ["ne", "New England Patriots", "NE", ["New England", "Patriots"]],
-  ["no", "New Orleans Saints", "NO", ["New Orleans", "Saints"]],
-  ["nyg", "New York Giants", "NYG", ["Giants", "NY Giants"]],
-  ["nyj", "New York Jets", "NYJ", ["Jets", "NY Jets"]],
-  ["phi", "Philadelphia Eagles", "PHI", ["Philadelphia", "Eagles"]],
-  ["pit", "Pittsburgh Steelers", "PIT", ["Pittsburgh", "Steelers"]],
-  ["sea", "Seattle Seahawks", "SEA", ["Seattle", "Seahawks"]],
-  ["sf", "San Francisco 49ers", "SF", ["San Francisco", "49ers", "Niners"]],
-  ["tb", "Tampa Bay Buccaneers", "TB", ["Tampa Bay", "Buccaneers", "Bucs"]],
-  ["ten", "Tennessee Titans", "TEN", ["Tennessee", "Titans"]],
-  ["was", "Washington Commanders", "WAS", ["Washington", "Commanders"]],
-];
-
 function normalize(value: string): string {
-  return value.toLocaleLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  return value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 }
 
 function slugify(value: string): string {
@@ -69,20 +32,26 @@ function fallbackAbbreviation(value: string): string {
   return (words[0] ?? "TEAM").slice(0, 4).toUpperCase();
 }
 
-const generatedNflTeams = (nflTeamsData.teams as GeneratedTeam[]).map((team) => ({ ...team, league: "nfl" as const }));
+// These nicknames and historical abbreviations supplement the nflverse catalog.
+const nflAliases: Record<string, string[]> = {
+  LA: ["LAR", "LA Rams"],
+  LAC: ["LA Chargers"],
+  LV: ["Oakland"],
+  NYG: ["NY Giants"],
+  NYJ: ["NY Jets"],
+  SF: ["Niners"],
+  TB: ["Bucs"],
+};
 
-export const NFL_TEAM_MANIFEST: TeamIdentity[] = nflTeamSeeds.map(([id, displayName, abbreviation, aliases]) => {
-  const generated = generatedNflTeams.find((team) => normalize(team.abbreviation) === normalize(abbreviation));
+export const NFL_TEAM_MANIFEST: TeamIdentity[] = nflTeamsData.teams.map((team) => {
+  const city = team.displayName.slice(0, team.displayName.lastIndexOf(" "));
+  const sharedCity = city === "Los Angeles" || city === "New York";
   return {
-    id,
+    ...team,
+    // The Rams have always used "lar" in device-local favorites.
+    id: team.abbreviation === "LA" ? "lar" : team.id,
     league: "nfl",
-    displayName,
-    abbreviation,
-    aliases: [...new Set([...aliases, ...(generated?.aliases ?? [])])],
-    logoPath: generated?.logoPath,
-    conference: generated?.conference,
-    color: generated?.color,
-    alternateColor: generated?.alternateColor,
+    aliases: [...team.aliases, ...(sharedCity ? [] : [city]), ...(nflAliases[team.abbreviation] ?? [])],
   };
 });
 
@@ -92,17 +61,24 @@ export const CFB_TEAM_MANIFEST: TeamIdentity[] = (cfbTeamsData.teams as Generate
   abbreviation: team.abbreviation || fallbackAbbreviation(team.displayName),
 }));
 
-const teamManifests: Record<FootballLeague, TeamIdentity[]> = {
-  nfl: NFL_TEAM_MANIFEST,
-  cfb: CFB_TEAM_MANIFEST,
+function indexTeamNames(teams: TeamIdentity[]): Map<string, TeamIdentity> {
+  const byName = new Map<string, TeamIdentity>();
+  for (const team of teams) {
+    for (const alias of [team.id, team.displayName, team.abbreviation, ...team.aliases]) {
+      const key = normalize(alias);
+      if (key && !byName.has(key)) byName.set(key, team);
+    }
+  }
+  return byName;
+}
+
+const teamsByName = {
+  nfl: indexTeamNames(NFL_TEAM_MANIFEST),
+  cfb: indexTeamNames(CFB_TEAM_MANIFEST),
 };
 
 export function getTeamIdentity(name: string, league: FootballLeague): TeamIdentity {
-  const needle = normalize(name);
-  const match = teamManifests[league].find((team) =>
-    [team.id, team.displayName, team.abbreviation, team.mascot ?? "", ...team.aliases]
-      .some((value) => normalize(value) === needle),
-  );
+  const match = teamsByName[league].get(normalize(name));
   if (match) return match;
 
   const id = slugify(name);

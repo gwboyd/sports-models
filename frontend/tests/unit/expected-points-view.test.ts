@@ -1,5 +1,6 @@
+import { gameResultKey } from "@/app/lib/model-data";
 import { describe, expect, it } from "vitest";
-import { filterGamesByConference, finalScoreLabel, gameResultKey, getLocks, marketFinalResultLabel, marketOutcome, searchGames, spreadModelLabel, spreadPickLabel, totalPickLabel } from "@/app/models/_components/expected-points/view-model";
+import { filterGamesByConference, finalScoreLabel, getLocks, marketFinalResultLabel, marketOutcome, searchGames, spreadModelLabel, spreadPickLabel, totalPickLabel } from "@/app/models/_components/expected-points/view-model";
 import type { CFBPick, GameResult, NFLPick } from "@/app/types/types";
 
 const pick: NFLPick = {

@@ -23,12 +23,18 @@ test("CFB renders each game once and offers a conference filter", async ({ page 
   await expect(page.locator("[data-game-id='game-cfb-test-game']:visible")).toHaveCount(1);
 });
 
-test("game search finds the current slate", async ({ page }) => {
-  await page.goto("/models/nfl");
-  await page.getByRole("button", { name: "Search games" }).click();
-  await page.getByPlaceholder("Try 49ers, SF, SEC…").fill("Home");
-  await expect(page.getByRole("dialog")).toContainText("HOME");
-});
+for (const width of [390, 1280]) {
+  test(`selecting a searched game focuses the visible details control at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto("/models/nfl");
+    await page.getByRole("button", { name: "Search games" }).click();
+    await page.getByPlaceholder("Try 49ers, SF, SEC…").fill("Home");
+    await page.getByRole("dialog").getByRole("button", { name: /HOME/ }).click();
+    const game = page.locator("[data-game-id='game-test-game']:visible");
+    const control = width === 390 ? game.locator("summary") : game.locator("[data-desktop-market='spread']");
+    await expect(control).toBeFocused();
+  });
+}
 
 test("dialogs contain keyboard focus and return it to the opener", async ({ page }) => {
   await page.goto("/models/nfl");
@@ -100,6 +106,19 @@ test("results support shareable season selection and CFB empty state", async ({ 
   expect(summaryLabels).toEqual(["Spread locks", "Total locks", "All spreads", "All totals"]);
   await expect(page.getByText("Predicted games", { exact: true })).toHaveCount(0);
 
+  await page.getByLabel("Season").selectOption("all");
+  await expect(page.getByRole("heading", { name: "All-time summary" })).toBeVisible();
+  await expect(page).toHaveURL(/season=all/);
+  await page.reload();
+  await expect(page.getByLabel("Season")).toHaveValue("all");
+  await page.goBack();
+  await expect(page.getByLabel("Season")).toHaveValue("2024");
+  await expect(page.getByRole("heading", { name: "2024 summary" })).toBeVisible();
+  await page.goForward();
+  await expect(page.getByLabel("Season")).toHaveValue("all");
+  await page.goto("/models/nfl/results?season=02024");
+  await expect(page.getByRole("heading", { name: "2024 summary" })).toBeVisible();
+
   await page.goto("/models/cfb/results");
   await expect(page.getByText("Results will appear here after games have been completed and graded by the model workflow.")).toBeVisible();
 });
@@ -130,9 +149,31 @@ test("CFB methodology is reachable from league navigation", async ({ page }) => 
 
 test("NBA route preserves the bankroll workflow", async ({ page }) => {
   await page.goto("/models/nba?bankroll=500");
+  await expect(page.getByRole("heading", { name: "Pick history" })).toBeVisible();
   await expect(page.locator("input")).toHaveValue("500");
   await page.locator("input").fill("800");
   await expect(page).toHaveURL(/\/models\/nba\?bankroll=800$/);
+});
+
+test("Try Again recovers an NBA server failure at the same bankroll URL", async ({ page, request }) => {
+  async function setOutage(enabled: boolean) {
+    const response = await request.put(`http://127.0.0.1:4010/fixtures/nba-outage?enabled=${enabled}`, {
+      headers: { Authorization: "test-token" },
+    });
+    expect(response.status()).toBe(204);
+  }
+
+  await setOutage(true);
+  try {
+    await page.goto("/models/nba?bankroll=500");
+    await expect(page.getByRole("heading", { name: "NBA Data Unavailable" })).toBeVisible();
+  } finally {
+    await setOutage(false);
+  }
+  await page.getByRole("button", { name: "Try Again" }).click();
+  await expect(page.getByRole("heading", { name: "Pick history" })).toBeVisible();
+  await expect(page.getByLabel("Bankroll")).toHaveValue("500");
+  await expect(page).toHaveURL(/\/models\/nba\?bankroll=500$/);
 });
 
 test("NBA bankroll retains decimals character by character and after a reload", async ({ page }) => {
@@ -200,6 +241,7 @@ test("graded outcomes override lock styling on every current-pick card type", as
   await expect(page.locator("[data-lock-market='total']")).toHaveClass(/bg-red-50/);
 
   const regularGame = page.locator("[data-game-id='game-regular-game']:visible");
+  await expect(regularGame.locator("[data-market-result='spread']")).toHaveText("Pick won. Final: HOST won by 4");
   await expect(regularGame.locator("[data-mobile-market='spread']")).toHaveClass(/border-\[var\(--success\)\]/);
   await expect(regularGame.locator("[data-mobile-market='spread']")).toHaveClass(/bg-white/);
   await expect(regularGame.locator("[data-mobile-market='total']")).toHaveClass(/border-\[var\(--danger\)\]/);

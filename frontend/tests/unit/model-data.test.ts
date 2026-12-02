@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { currentSlateResults, prepareNbaData, sortFootballGames } from "@/app/lib/model-data";
+import { currentSlateResults, sortNbaPicks, sortFootballGames } from "@/app/lib/model-data";
 import { displaySpread } from "@/app/lib/formatting";
 import type { CFBPick, GameResult, NBAFirstBasketPick, NFLPick } from "@/app/types/types";
 
@@ -52,14 +52,15 @@ describe("model data preparation", () => {
     expect(picks.map((pick) => pick.game_id)).toEqual(["0", "1", "2", "3"]);
   });
 
-  it("sorts NBA picks by sportsbook without mutating the input", () => {
+  it("shows the newest NBA date first and groups sportsbooks within each date", () => {
     const picks: NBAFirstBasketPick[] = [
       { date: "2024-01-01", player_name: "B", team: "B", fb_model_prob: 0.2, fb_model_odds: 100, odds: 100, sportsbook: "Zulu", units: 1 },
       { date: "2024-01-01", player_name: "A", team: "A", fb_model_prob: 0.2, fb_model_odds: 100, odds: 100, sportsbook: "Alpha", units: 1 },
     ];
 
-    expect(prepareNbaData(picks).map((pick) => pick.sportsbook)).toEqual(["Alpha", "Zulu"]);
-    expect(picks.map((pick) => pick.sportsbook)).toEqual(["Zulu", "Alpha"]);
+    picks.push({ ...picks[0], date: "2024-01-02", sportsbook: "Zenith" });
+    expect(sortNbaPicks(picks).map((pick) => pick.sportsbook)).toEqual(["Zenith", "Alpha", "Zulu"]);
+    expect(picks.map((pick) => pick.sportsbook)).toEqual(["Zulu", "Alpha", "Zenith"]);
   });
 
   it("preserves CFB game fields and includes a cross-conference game once", () => {

@@ -43,6 +43,9 @@ def job_status(row: dict[str, Any], *, now: datetime | None = None) -> dict[str,
 
     now = now or datetime.now(timezone.utc)
     result = dict(row)
+    if row["status"] == "failed":
+        # Older rows contain the trainer's raw exception, including notebook cell text.
+        result["last_error"] = "Model update failed. See the training logs for this run."
     result["status_url"] = f"/model-update-jobs/{row['run_key']}"
     result["outcome_unconfirmed"] = (
         row["status"] not in TERMINAL_STATUSES

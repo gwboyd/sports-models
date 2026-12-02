@@ -14,17 +14,19 @@ function validDateTimeParts(value: ReturnType<typeof dateTimeParts>): boolean {
   return Object.values(value).every(Number.isFinite);
 }
 
-function timeZoneOffset(date: Date, timeZone: string): number {
-  const values = Object.fromEntries(new Intl.DateTimeFormat("en-US", {
-    timeZone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    hourCycle: "h23",
-  }).formatToParts(date).map((part) => [part.type, part.value]));
+const sourceTimeParts = new Intl.DateTimeFormat("en-US", {
+  timeZone: FOOTBALL_SOURCE_TIME_ZONE,
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+  second: "2-digit",
+  hourCycle: "h23",
+});
+
+function sourceTimeZoneOffset(date: Date): number {
+  const values = Object.fromEntries(sourceTimeParts.formatToParts(date).map((part) => [part.type, part.value]));
   return Date.UTC(
     Number(values.year),
     Number(values.month) - 1,
@@ -41,7 +43,7 @@ function newYorkWallTimeToDate(dateTimeString: string): Date {
   const wallTime = Date.UTC(value.year, value.month - 1, value.day, value.hour, value.minute);
   let instant = wallTime;
   for (let attempt = 0; attempt < 2; attempt += 1) {
-    instant = wallTime - timeZoneOffset(new Date(instant), FOOTBALL_SOURCE_TIME_ZONE);
+    instant = wallTime - sourceTimeZoneOffset(new Date(instant));
   }
   return new Date(instant);
 }

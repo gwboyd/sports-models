@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Input } from "@/app/components/Input";
 import { TeamIdentity } from "@/app/components/TeamIdentity";
+import { gameResultKey } from "@/app/lib/model-data";
 import { displayProbability, formatKickoff, formatUpdatedAt } from "@/app/lib/formatting";
 import { CFB_TEAM_MANIFEST, getSlateTeams, getTeamIdentity, NFL_TEAM_MANIFEST, normalizedSearch, teamSearchText } from "@/app/lib/team-data";
 import type { ExpectedPointsPick, FootballLeague, GameResult } from "@/app/types/types";
@@ -10,7 +11,6 @@ import { OverlayPanel } from "./OverlayPanel";
 import {
   filterGamesByConference,
   finalScoreLabel,
-  gameResultKey,
   gameDomId,
   getConferences,
   getLocks,
@@ -255,7 +255,7 @@ export function FootballDashboard({ league, games, results = [] }: { league: Foo
   const [highlightedId, setHighlightedId] = useState<string | null>(null);
   const displayTimeZone = useDeviceTimeZone();
   const teamResultsRef = useRef<HTMLDivElement>(null);
-  const { favoriteIds, ready, persistent, update } = useFavoriteTeams(league);
+  const { favoriteIds, persistent, update } = useFavoriteTeams(league);
   const resultsByGame = useMemo(() => new Map(results.map((result) => [gameResultKey(result), result])), [results]);
 
   const slateTeams = useMemo(() => getSlateTeams(games, league), [games, league]);
@@ -293,7 +293,9 @@ export function FootballDashboard({ league, games, results = [] }: { league: Foo
     setHighlightedId(game.game_id);
     window.setTimeout(() => {
       const candidates = [...document.querySelectorAll<HTMLElement>(`[data-game-id="${gameDomId(game.game_id)}"]`)];
-      candidates.find((element) => element.offsetParent !== null)?.scrollIntoView({ behavior: "smooth", block: "center" });
+      const target = candidates.find((element) => element.offsetParent !== null);
+      target?.querySelector<HTMLElement>("summary, [data-desktop-market]")?.focus({ preventScroll: true });
+      target?.scrollIntoView({ behavior: "smooth", block: "center" });
     }, 0);
     window.setTimeout(() => setHighlightedId(null), 2400);
   }
@@ -316,7 +318,7 @@ export function FootballDashboard({ league, games, results = [] }: { league: Foo
       <div className="mt-7 space-y-8">
         <section className="space-y-3" aria-labelledby="favorites-title">
           <SectionHeading id="favorites-title" title="Favorites" description="Current-week matchups for your selected teams." action={<button type="button" onClick={() => setFavoritesOpen(true)} className="min-h-11 whitespace-nowrap text-sm font-semibold text-[var(--accent)]">Edit teams</button>} />
-          {!ready ? <div className="h-20 animate-pulse rounded-lg bg-slate-200" /> : favoriteIds.length === 0 ? (
+          {favoriteIds.length === 0 ? (
             <button type="button" onClick={() => setFavoritesOpen(true)} className="flex min-h-20 w-full items-center justify-between gap-3 rounded-lg border border-dashed border-[var(--lock-border)] bg-white p-3.5 text-left hover:bg-[var(--accent-soft)]">
               <span><strong className="block text-[var(--ink)]">No favorite teams selected</strong><span className="mt-1 block text-sm text-[var(--muted)]">Select teams to keep their weekly matchups here.</span></span><span className="shrink-0 text-sm font-semibold text-[var(--accent)]">Select teams</span>
             </button>

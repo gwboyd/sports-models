@@ -34,7 +34,9 @@ from src.model_patterns.expected_points.backtesting import (
     write_comparison_artifacts,
     write_run_artifacts,
 )
-from src.model_patterns.expected_points.backtest_artifacts import save_backtest_frame, write_json_atomic
+from src.model_patterns.expected_points.backtest_artifacts import (
+    render_run_report, save_backtest_frame, write_json_atomic, write_text_atomic,
+)
 from src.model_patterns.expected_points.backtest_workflow import (
     historical_frame, preflight_artifact, preflight_frames, preparation_notebook, compare_prepared_runs,
 )
@@ -384,8 +386,20 @@ def _load_or_run(args: argparse.Namespace, reference: str, *, candidate: bool, o
     selected_frame = args.candidate_frame if candidate else args.baseline_frame
     args = argparse.Namespace(**{**vars(args), "frame": selected_frame})
     if reference.startswith("artifact:"):
-        run = load_backtest_run(reference.removeprefix("artifact:"))
-        write_run_artifacts(run, output)
+        source = Path(reference.removeprefix("artifact:"))
+        run = load_backtest_run(source)
+        output.mkdir()
+        for name in ("predictions.parquet", "summary.json"):
+            shutil.copyfile(source / name, output / name)
+        if run.lock_training is not None:
+            shutil.copyfile(source / "lock_training.parquet", output / "lock_training.parquet")
+        # The fit manifest belongs to the original interpreter, checkout and date.
+        # Publish it after its data so a completed side remains independently loadable.
+        shutil.copyfile(source / "manifest.json", output / "manifest.json")
+        if (source / "report.md").is_file():
+            shutil.copyfile(source / "report.md", output / "report.md")
+        else:
+            write_text_atomic(output / "report.md", render_run_report(run))
         return run
     if reference == "working-tree":
         return _run_current(args, version="working-tree", output_dir=output)

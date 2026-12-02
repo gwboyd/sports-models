@@ -67,11 +67,6 @@ Globals:
       Variables:
         LOCALHOST: !Ref Localhost
         ENVIRONMENT: !Ref EnvironmentName
-        ADMIN_API_KEY: !Ref AdminApiKey
-        FRONT_END_API_KEY: !Ref FrontEndApiKey
-        READ_API_KEY: !Ref ReadApiKey
-        NBA_API_KEY: !Ref NbaApiKey
-        AWS_API_KEY: !Ref AwsApiKey
         SUPABASE_DB_URL: !Ref SupabaseDbUrl
         SUPABASE_SCHEMA: !Ref SupabaseSchema
 
@@ -122,6 +117,11 @@ Resources:
       MemorySize: 1024
       Environment:
         Variables:
+          ADMIN_API_KEY: !Ref AdminApiKey
+          FRONT_END_API_KEY: !Ref FrontEndApiKey
+          READ_API_KEY: !Ref ReadApiKey
+          NBA_API_KEY: !Ref NbaApiKey
+          AWS_API_KEY: !Ref AwsApiKey
           CFBD_API_KEY: !Ref CfbdApiKey
           TRAINING_FUNCTION_ARN: !GetAtt TrainingLambdaFunction.Arn
           SCHEDULER_TARGET_ROLE_ARN: !GetAtt TrainingScheduleInvokeRole.Arn

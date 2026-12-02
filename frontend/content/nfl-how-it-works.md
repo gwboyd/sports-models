@@ -10,9 +10,9 @@ After the picks are made, separate spread and total probability models use unsee
 
 ## How the score model learns
 
-A ridge-regression score model learns to predict each team's actual points directly. Sportsbook-implied points are ordinary inputs alongside football information; there is no fixed market-score starting value added to the prediction. For a home spread `s` and total `t`, the implied-point features are `(t-s)/2` and `(t+s)/2`. The model learns their weights from training data, and forecasts are floored at zero. It can also be retrained with every sportsbook-derived score feature removed; that is a separate fit, rather than replacing lines with zero during prediction.
+The score model fits a ridge regression to each team's actual points. With home spread `s` and total `t`, the market implies `(t-s)/2` points for the home team and `(t+s)/2` for the away team. For example, a home favorite at -3 in a game with a 45-point total implies scores of 24 and 21. The model learns how much weight to give those estimates alongside the football inputs.
 
-The forecast is `max(0, intercept + sum(weight × input))`. The normal release includes sportsbook features, and it can still learn to give them substantial weight. Removing them requires retraining; the betting workflow still needs lines to select and grade bets.
+The forecast is `max(0, intercept + sum(weight × input))`. The zero floor keeps predicted scores nonnegative. Researchers can test the market's contribution by refitting the model without sportsbook inputs. Both versions use market lines afterward to select and grade picks.
 
 Ridge penalizes large coefficients so weak or noisy inputs receive smaller weights. The model selects the penalty and how strongly to shrink the team-performance inputs using one chronological validation split inside the earlier training history. It can reduce the entire team-performance group to zero when that earlier validation favors market and context inputs. These choices are made again as training history grows; they are not chosen from the upcoming games.
 
@@ -26,12 +26,6 @@ If the model projects San Francisco to win by 4.6 points while the market offers
 
 Totals work the same way. A projected total above the market line produces an Over pick, while a lower projection produces an Under pick. An exact match produces an Over pick with zero model edge and, when the probability model is ready, 50% resolved-win probability. Choosing a side does not add confidence; a final score exactly on the line still grades as a push.
 
-## Prediction update cadence
-
-During the active season, scheduled refreshes run daily at 5:00 AM Eastern. On game days, additional refreshes are scheduled one hour before the first game in each occupied kickoff window: before 2:00 PM, 2:00–6:59 PM, and 7:00 PM or later, all Eastern. Offseason refreshes run weekly once a future slate is available.
-
-A saved prediction is preserved when its game enters the 30-minute kickoff protection window. The model never creates a new prediction at or after kickoff. Game times and update timestamps on the site display in your device's timezone.
-
 ## Features
 
 EPA per play and success rate are split across offense, defense, passing, and rushing. They describe team performance alongside the market inputs, rather than treating raw yardage or previous points as a complete measure of team strength.
@@ -44,7 +38,7 @@ EPA per play and success rate are split across offense, defense, passing, and ru
 - At least 60% of the required yards on second down
 - A conversion on third or fourth down
 
-The [Model Insights](/models/nfl/insights) page shows the current offensive and defensive EPA views, power rankings, and other live model outputs.
+The [Model Insights](/models/nfl/insights) page shows the power rankings and current offensive and defensive EPA charts.
 
 ### Opponent adjustment with ridge regression
 

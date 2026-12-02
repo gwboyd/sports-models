@@ -247,6 +247,26 @@ def test_unresolved_week_cannot_plan_the_following_week():
     assert {item.week for item in selected.games} == {1}
 
 
+@pytest.mark.parametrize("published_week_in_feed", [True, False])
+def test_postponement_cannot_move_planner_behind_published_week(published_week_in_feed):
+    league = ExpectedPointsLeague.CFB
+    now = datetime(2026, 12, 5, 12, tzinfo=EASTERN)
+    games = [game(league, now + timedelta(days=1), week=9)]
+    if published_week_in_feed:
+        games.append(game(league, now - timedelta(days=7), week=14, completed=True))
+    picks = [pick(week=14)]
+
+    assert schedule_coordinator.select_plannable_week(
+        league, games=games, latest_picks=picks, now=now,
+    ) is None
+
+    next_season = game(league, datetime(2027, 9, 1, 12, tzinfo=EASTERN), season=2027)
+    selected = schedule_coordinator.select_plannable_week(
+        league, games=[*games, next_season], latest_picks=picks, now=now,
+    )
+    assert selected == schedule_coordinator.PlannableWeek((next_season,), cadence="offseason")
+
+
 def test_pre_five_planner_uses_five_am_for_rollover_eligibility():
     before = datetime(2026, 9, 8, 4, 45, tzinfo=EASTERN)
 
@@ -543,19 +563,19 @@ def test_final_slate_gets_grading_plan_after_availability_without_future_games()
     league = ExpectedPointsLeague.NFL
     kickoff = datetime(2026, 1, 5, 3, tzinfo=UTC)
     finished = replace(game(league, kickoff, season=2025, week=19, completed=True), game_id="final")
-    plan = schedule_coordinator.build_grading_plan(
+    plan, = schedule_coordinator.build_grading_plans(
         league, games=[finished], pending_picks=[pick(2025, 18, "final")], now=kickoff + timedelta(hours=6),
     )
     assert plan.window_key == "grading"
     assert plan.scheduled_for == kickoff + timedelta(hours=8)
     assert plan.payload()["grading_only"] is True
     assert (plan.season, plan.week) == (2025, 18)
-    assert schedule_coordinator.build_grading_plan(
+    assert schedule_coordinator.build_grading_plans(
         league, games=[finished], pending_picks=[], now=kickoff + timedelta(days=1),
-    ) is None
-    assert schedule_coordinator.build_grading_plan(
+    ) == []
+    assert schedule_coordinator.build_grading_plans(
         league, games=[replace(finished, completed=False)], pending_picks=[pick(2025, 18, "final")], now=kickoff,
-    ) is None
+    ) == []
 
 
 def test_pending_grading_prevents_weekly_offseason_sleep(monkeypatch):
@@ -580,7 +600,13 @@ def test_coordinator_refuses_local_execution_before_configuration_or_io(monkeypa
         schedule_coordinator.handler({"job": schedule_coordinator.COORDINATOR_JOB}, None)
 
 
-def test_coordinator_schedules_final_grading_and_keeps_checking(monkeypatch):
+@pytest.mark.parametrize(("saved_weeks", "completed", "expedite"), [
+    ((9, 18), True, True),  # Two saved slates can grade at the same time.
+    ((9,), True, True),     # Old pending final gets a grading plan and fast recheck.
+    ((9,), False, False),   # An old unfinished game may have been cancelled.
+    ((18,), False, True),   # Still poll started games on the published slate.
+])
+def test_coordinator_schedules_grading_and_checks_pending_slates(monkeypatch, saved_weeks, completed, expedite):
     monkeypatch.setenv("AWS_LAMBDA_FUNCTION_NAME", "schedule-coordinator")
     monkeypatch.delenv("AWS_SAM_LOCAL", raising=False)
     now = datetime.now(UTC)
@@ -588,9 +614,14 @@ def test_coordinator_schedules_final_grading_and_keeps_checking(monkeypatch):
     monkeypatch.setattr(schedule_coordinator.boto3, "client", lambda *_: object())
     monkeypatch.setattr(schedule_coordinator, "get_schedule_coordinator_state", lambda *_: None)
     monkeypatch.setattr(schedule_coordinator, "get_expected_points_picks", lambda *_a, **_k: [pick(now.year, 18, "final")])
-    monkeypatch.setattr(schedule_coordinator, "get_expected_points_results", lambda *_a, **_k: [])
+    def ungraded_picks(league, *, seasons):
+        assert seasons == [now.year]
+        return [pick(now.year, week, "final" if week == 18 else "postponed") for week in saved_weeks]
+
+    monkeypatch.setattr(schedule_coordinator, "get_ungraded_pick_keys", ungraded_picks)
     monkeypatch.setattr(schedule_coordinator, "load_schedule", lambda league, **_k: [
-        replace(game(league, now - timedelta(hours=12), season=now.year, week=18, completed=True), game_id="final")
+        replace(game(league, now - timedelta(hours=12), season=now.year, week=18, completed=completed), game_id=game_id)
+        for game_id in ("final", "postponed")
     ])
     plans, checks = [], []
     def reconcile(_client, **kwargs):
@@ -600,5 +631,10 @@ def test_coordinator_schedules_final_grading_and_keeps_checking(monkeypatch):
     monkeypatch.setattr(schedule_coordinator, "_save_next_check", lambda *_a, **kw: checks.append(kw))
     result = schedule_coordinator.handler({"job": schedule_coordinator.COORDINATOR_JOB}, None)
     assert result["status"] == "success"
-    assert len(plans) == 2 and all(plan.window_key == "grading" for plan in plans)
-    assert all(check["pending_grading"] for check in checks)
+    assert all(plan.window_key == "grading" for plan in plans)
+    assert {(plan.league, plan.week) for plan in plans} == {
+        (league, saved_week) for league in ExpectedPointsLeague for saved_week in saved_weeks if completed
+    }
+    assert len({plan.run_key for plan in plans}) == len(plans)
+    assert len(checks) == len(ExpectedPointsLeague)
+    assert all(check["pending_grading"] is expedite for check in checks)

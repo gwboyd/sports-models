@@ -157,12 +157,14 @@ def restore_json_columns(frame: pd.DataFrame, columns: list[str]) -> pd.DataFram
 
 
 def _git_identity() -> str:
+    source_dir = Path(__file__).resolve().parent
     try:
         sha = subprocess.run(
-            ["git", "rev-parse", "HEAD"], check=True, capture_output=True, text=True
+            ["git", "rev-parse", "HEAD"], cwd=source_dir, check=True, capture_output=True, text=True
         ).stdout.strip()
         dirty = subprocess.run(
             ["git", "status", "--porcelain", "--untracked-files=all"],
+            cwd=source_dir,
             check=True,
             capture_output=True,
             text=True,

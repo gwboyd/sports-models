@@ -323,6 +323,26 @@ def get_expected_points_results(
         return list(cur.fetchall())
 
 
+def get_ungraded_pick_keys(
+    league: ExpectedPointsLeague | str, *, seasons: list[int],
+) -> list[dict[str, Any]]:
+    """Read pending saved slates represented in the coordinator's schedule feed."""
+    if not seasons:
+        return []
+    query = f"""
+        select p.season, p.week, p.game_id
+        from {_table(league, 'picks')} p
+        where p.season = any(%s)
+          and not exists (
+              select 1 from {_table(league, 'results')} r
+              where r.year_week = p.year_week and r.game_id = p.game_id
+          )
+    """
+    with get_connection() as conn, conn.cursor() as cur:
+        cur.execute(query, (seasons,))
+        return list(cur.fetchall())
+
+
 def is_scheduled_model_update_completed(
     league: ExpectedPointsLeague | str,
     run_key: str,
@@ -581,8 +601,6 @@ def upsert_scheduled_model_update(record: dict[str, Any]) -> dict[str, Any]:
 def set_scheduled_model_update_status(
     run_key: str,
     status: str,
-    *,
-    error: str | None = None,
 ) -> None:
     allowed = {"planned", "scheduled", "running", "failed", "cancelled", "missed"}
     if status not in allowed:
@@ -599,7 +617,7 @@ def set_scheduled_model_update_status(
                 when status = 'completed' then last_error
                 when %s in ('scheduled', 'cancelled', 'missed')
                      and status = 'running' then last_error
-                else %s
+                else null
             end,
             updated_at = now()
         where run_key = %s
@@ -611,7 +629,6 @@ def set_scheduled_model_update_status(
                 status,
                 status,
                 status,
-                error[:2000] if error else None,
                 run_key,
             ),
         )
