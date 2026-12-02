@@ -22,6 +22,7 @@ This repository serves NFL and college football expected-points predictions and 
 ## Verification and release
 
 - Run the applicable suites from the [setup guide](README.md#verification). Test changes through their normal entry points. For UI changes, exercise the affected workflow on desktop and mobile with local fixtures.
+- Version the recipe that produces a pick. Changes to features, fitting, probabilities, or Lock selection require release review. Changes confined to scheduling, grading existing picks, presentation, or tooling normally retain the current version.
 - For a prediction-affecting change, run `make backtest-expected-points LEAGUE=nfl` or `LEAGUE=cfb`. Review the evidence, update the league's release draft and public methodology, and prepare the version on the feature branch before committing the release. Follow the [release procedure](docs/operations.md#model-releases).
 - Notebook workflow changes require a human-verified update before merge. Packaging, authorization and deployment changes require reviewer approval. Production deployment is a separate, explicit operation from clean main.
 
