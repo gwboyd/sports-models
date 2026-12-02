@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { availableResultSeasons, filterResultsBySeason, summarizeResults, weeklyResults } from "@/app/lib/results-data";
+import { summarizeResultHistory, summarizeResults } from "@/app/lib/results-data";
 import type { GameResult } from "@/app/types/types";
 
 function game(overrides: Partial<GameResult>): GameResult {
@@ -28,9 +28,13 @@ describe("results aggregation", () => {
   });
 
   it("filters seasons and builds newest-first weekly summaries", () => {
-    expect(availableResultSeasons(games)).toEqual([2025, 2024]);
-    expect(filterResultsBySeason(games, "2024")).toHaveLength(1);
-    expect(weeklyResults(games).map((item) => `${item.season}-${item.week}`)).toEqual(["2025-2", "2025-1", "2024-1"]);
+    const history = summarizeResultHistory(games);
+    expect(history.seasons.map((item) => item.season)).toEqual([2025, 2024]);
+    expect(history.seasons[0].weeks.map((item) => item.week)).toEqual(["2", "1"]);
+    expect(history.seasons[1].summary.totalLocks.predictions).toBe(0);
+    expect(history.seasons[0].summary.spread.winPct).toBe(50);
+    expect(history.seasons[0].weeks[0].summary.spread.winPct).toBeNull();
+    expect(history.allTime.spread).toMatchObject({ wins: 2, losses: 1, pushes: 1 });
   });
 
   it("distinguishes an undefined win rate from a losing record", () => {

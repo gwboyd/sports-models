@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { getTeamIdentity } from "@/app/lib/team-data";
+import { getTeamIdentity, teamSearchText } from "@/app/lib/team-data";
 import { parseFavoriteStore } from "@/app/models/_components/expected-points/use-favorites";
 
 describe("team identity and favorites", () => {
@@ -12,6 +12,11 @@ describe("team identity and favorites", () => {
       logoPath: "/teams/cfb/194.png",
     });
     expect(getTeamIdentity("Air Force Falcons", "cfb")).toMatchObject({ id: "cfb-2005", conference: "Mountain West" });
+    const sanJose = getTeamIdentity("San Jose State", "cfb");
+    expect(sanJose).toMatchObject({ id: "cfb-23", displayName: "San José State" });
+    expect(teamSearchText(sanJose)).toContain("san jose state");
+    expect(getTeamIdentity("LA Rams", "nfl")).toMatchObject({ id: "lar", logoPath: "/teams/nfl/la.png" });
+    expect(getTeamIdentity("Green Bay", "nfl")).toMatchObject({ id: "gb" });
     const unknownTeam = getTeamIdentity("Unmapped University", "cfb");
     expect(unknownTeam).toMatchObject({ id: "unmapped-university" });
     expect(unknownTeam.logoPath).toBeUndefined();

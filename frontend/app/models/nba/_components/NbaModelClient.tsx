@@ -31,7 +31,6 @@ export function NbaModelClient({ picks }: { picks: NBAFirstBasketPick[] }) {
     if (currentBankroll === rawBankroll) setInputValue(displayBankroll(rawBankroll));
   }
   const bankroll = Number(inputValue) || 0;
-  if (picks.length === 0) return <div>No data available</div>;
 
   return (
     <main className="mx-auto flex w-full max-w-7xl flex-col gap-5 px-4 py-8 pb-20 sm:px-6 lg:px-8">
@@ -57,7 +56,7 @@ export function NbaModelClient({ picks }: { picks: NBAFirstBasketPick[] }) {
           }}
         />
       </Card>
-      <SectionTitle>Current picks</SectionTitle>
+      <SectionTitle>Pick history</SectionTitle>
       <FirstBasketTable data={picks} bankroll={bankroll} />
     </main>
   );

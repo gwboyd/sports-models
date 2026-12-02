@@ -1,8 +1,8 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { availableResultSeasons, filterResultsBySeason, summarizeResults, weeklyResults, type RecordSummary } from "@/app/lib/results-data";
-import type { FootballLeague, GameResult } from "@/app/types/types";
+import { useSearchParams } from "next/navigation";
+import type { RecordSummary, ResultHistory } from "@/app/lib/results-data";
+import type { FootballLeague } from "@/app/types/types";
 
 function recordLabel(record: RecordSummary): string {
   return `${record.wins}–${record.losses}–${record.pushes}`;
@@ -33,20 +33,19 @@ function WeekRecord({ title, record, locks }: { title: string; record: RecordSum
   );
 }
 
-export function ResultsDashboard({ league, games, initialSeason }: { league: FootballLeague; games: GameResult[]; initialSeason?: string }) {
-  const seasons = useMemo(() => availableResultSeasons(games), [games]);
-  const defaultSeason = initialSeason === "all" || seasons.includes(Number(initialSeason)) ? initialSeason! : String(seasons[0] ?? "all");
-  const [season, setSeason] = useState(defaultSeason);
-  const filtered = useMemo(() => filterResultsBySeason(games, season), [games, season]);
-  const summary = useMemo(() => summarizeResults(filtered), [filtered]);
-  const weeks = useMemo(() => weeklyResults(filtered), [filtered]);
+export function ResultsDashboard({ league, history }: { league: FootballLeague; history: ResultHistory }) {
+  const requested = useSearchParams().get("season");
+  const selected = requested === "all" ? undefined :
+    history.seasons.find((item) => String(item.season) === requested) ?? history.seasons[0];
+  const season = selected?.season ?? "all";
+  const summary = selected?.summary ?? history.allTime;
+  const weeks = selected?.weeks ?? history.seasons.flatMap((item) => item.weeks);
   const leagueName = league === "nfl" ? "NFL" : "College Football";
 
   function changeSeason(value: string) {
-    setSeason(value);
     const url = new URL(window.location.href);
     url.searchParams.set("season", value);
-    window.history.replaceState(null, "", url);
+    window.history.pushState(null, "", url);
   }
 
   return (
@@ -55,7 +54,7 @@ export function ResultsDashboard({ league, games, initialSeason }: { league: Foo
         <div><p className="text-sm font-semibold text-[var(--accent)]">Graded performance</p><h1 className="mt-1 text-3xl font-bold tracking-tight text-[var(--ink)] sm:text-4xl">{leagueName} results</h1><p className="mt-2 max-w-2xl text-sm leading-6 text-[var(--muted)]">Transparent records for every model pick and the smaller set that qualified as locks.</p></div>
         <label className="text-sm font-medium text-[var(--muted)]">Season
           <select aria-label="Season" value={season} onChange={(event) => changeSeason(event.target.value)} className="ml-2 min-h-11 rounded-lg border border-[var(--border)] bg-white px-3 font-semibold text-[var(--ink)]">
-            {seasons.map((item) => <option key={item} value={item}>{item}</option>)}
+            {history.seasons.map(({ season: item }) => <option key={item} value={item}>{item}</option>)}
             <option value="all">All time</option>
           </select>
         </label>

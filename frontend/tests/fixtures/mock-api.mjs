@@ -44,6 +44,7 @@ const regularPick = {
   ...pick,
   home_team: "Host",
   away_team: "Visitor",
+  spread_play: "Host",
   spread_lock: 0,
   total_lock: 0,
   game_id: "regular-game",
@@ -54,6 +55,8 @@ const regularResult = {
   ...results.games[0],
   home_team: regularPick.home_team,
   away_team: regularPick.away_team,
+  spread_play: regularPick.spread_play,
+  correct_spread_play: regularPick.spread_play,
   spread_lock: 0,
   total_lock: 0,
   game_id: regularPick.game_id,
@@ -83,6 +86,8 @@ const payloads = {
   "/nba-first-basket-picks": nbaPicks,
 };
 
+let nbaUnavailable = false;
+
 createServer((request, response) => {
   if (request.url === "/health") {
     response.writeHead(200).end("ok");
@@ -92,7 +97,17 @@ createServer((request, response) => {
     response.writeHead(401).end();
     return;
   }
-  const payload = payloads[new URL(request.url, "http://127.0.0.1").pathname];
+  const url = new URL(request.url, "http://127.0.0.1");
+  if (request.method === "PUT" && url.pathname === "/fixtures/nba-outage") {
+    nbaUnavailable = url.searchParams.get("enabled") === "true";
+    response.writeHead(204).end();
+    return;
+  }
+  if (nbaUnavailable && url.pathname === "/nba-first-basket-picks") {
+    response.writeHead(503).end();
+    return;
+  }
+  const payload = payloads[url.pathname];
   if (!payload) {
     response.writeHead(404).end();
     return;

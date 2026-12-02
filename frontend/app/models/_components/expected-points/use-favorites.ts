@@ -65,5 +65,5 @@ export function useFavoriteTeams(league: FootballLeague) {
     window.dispatchEvent(new Event(FAVORITES_CHANGE_EVENT));
   }, [league]);
 
-  return { favoriteIds: store[league], ready: true, persistent: serialized.startsWith("stored:"), update };
+  return { favoriteIds: store[league], persistent: serialized.startsWith("stored:"), update };
 }

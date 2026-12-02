@@ -12,10 +12,6 @@ export type LockPick = {
   probability: number;
 };
 
-export function gameResultKey(game: Pick<ExpectedPointsPick | GameResult, "year_week" | "game_id">): string {
-  return `${game.year_week}:${game.game_id}`;
-}
-
 export function marketOutcome(result: GameResult | undefined, market: FootballMarket): MarketOutcome | undefined {
   if (!result) return undefined;
   const value = market === "spread" ? result.spread_win : result.total_win;

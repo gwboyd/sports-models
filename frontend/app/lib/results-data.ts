@@ -9,7 +9,6 @@ export type RecordSummary = {
 };
 
 export type ResultsSummary = {
-  predictedGames: number;
   spread: RecordSummary;
   total: RecordSummary;
   spreadLocks: RecordSummary;
@@ -28,7 +27,6 @@ export function summarizeResults(games: GameResult[]): ResultsSummary {
   const spreadLocks = games.filter((game) => Boolean(game.spread_lock));
   const totalLocks = games.filter((game) => Boolean(game.total_lock));
   return {
-    predictedGames: games.length,
     spread: record(games.map((game) => game.spread_win)),
     total: record(games.map((game) => game.total_win)),
     spreadLocks: record(spreadLocks.map((game) => game.spread_win)),
@@ -36,22 +34,28 @@ export function summarizeResults(games: GameResult[]): ResultsSummary {
   };
 }
 
-export function availableResultSeasons(games: GameResult[]): number[] {
-  return [...new Set(games.map((game) => game.season))].sort((a, b) => b - a);
-}
-
-export function filterResultsBySeason(games: GameResult[], season: string): GameResult[] {
-  if (season === "all") return games;
-  return games.filter((game) => game.season === Number(season));
-}
-
-export function weeklyResults(games: GameResult[]) {
-  const groups = new Map<string, GameResult[]>();
+function groupResults<K>(games: GameResult[], keyFor: (game: GameResult) => K): Map<K, GameResult[]> {
+  const groups = new Map<K, GameResult[]>();
   for (const game of games) {
-    const key = `${game.season}-${game.week}`;
-    groups.set(key, [...(groups.get(key) ?? []), game]);
+    const key = keyFor(game);
+    const group = groups.get(key);
+    if (group) group.push(game);
+    else groups.set(key, [game]);
   }
-  return [...groups.values()]
-    .map((weekGames) => ({ season: weekGames[0].season, week: weekGames[0].week, summary: summarizeResults(weekGames) }))
-    .sort((a, b) => b.season - a.season || Number(b.week) - Number(a.week));
+  return groups;
 }
+
+export function summarizeResultHistory(games: GameResult[]) {
+  const seasons = [...groupResults(games, (game) => game.season)]
+    .sort(([a], [b]) => b - a)
+    .map(([season, seasonGames]) => ({
+      season,
+      summary: summarizeResults(seasonGames),
+      weeks: [...groupResults(seasonGames, (game) => game.week)]
+        .sort(([a], [b]) => Number(b) - Number(a))
+        .map(([week, weekGames]) => ({ season, week, summary: summarizeResults(weekGames) })),
+    }));
+  return { seasons, allTime: summarizeResults(games) };
+}
+
+export type ResultHistory = ReturnType<typeof summarizeResultHistory>;

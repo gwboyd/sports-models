@@ -3,13 +3,13 @@ import { describe, expect, it, vi } from "vitest";
 import { RouteErrorBoundary } from "@/app/components/RouteErrorBoundary";
 
 describe("RouteErrorBoundary", () => {
-  it("retries through the Next.js error-boundary reset callback", () => {
-    const reset = vi.fn();
-    render(<RouteErrorBoundary sport="NFL" error={new Error("upstream failed")} reset={reset} />);
+  it("retries through the Next.js route refetch callback", () => {
+    const retry = vi.fn();
+    render(<RouteErrorBoundary sport="NFL" error={new Error("upstream failed")} retry={retry} />);
 
     fireEvent.click(screen.getByRole("button", { name: "Try Again" }));
 
-    expect(reset).toHaveBeenCalledTimes(1);
+    expect(retry).toHaveBeenCalledTimes(1);
     expect(screen.getByText("NFL Data Unavailable")).toBeVisible();
   });
 });

@@ -1,231 +1,84 @@
-# Frontend
+# Sports models frontend
 
-Next.js frontend for viewing NFL, CFB, and NBA model outputs.
+This Next.js App Router app displays weekly NFL and college football predictions, graded results, model explanations, and NBA first-basket pick history. Its server components call the read-only FastAPI endpoints. The browser handles searching, filtering, and device-local favorites.
 
-## Setup
+## Local development
 
-Install dependencies:
+Use Node 20.19+ on the 20.x line, 22.12+ on 22.x, or 24+. From the repository root, install the locked dependencies and create the frontend's local configuration.
 
-```shell
-npm install
-```
-
-From `frontend/`, copy `.env.example` to `.env` or `.env.local`. The local defaults are
-
-```shell
-ENDPOINT=http://127.0.0.1:3000
-AUTHORIZATION_TOKEN=
-```
-
-- `ENDPOINT` is the backend base URL Server Components call
-- `AUTHORIZATION_TOKEN` is sent as the backend `Authorization` header when present
-- Both values are server-only. Do not rename either with a `NEXT_PUBLIC_` prefix.
-
-## Local Testing
-
-Run the frontend using the values in `frontend/.env`:
-
-```shell
-make frontend
-```
-
-That is the right choice when `frontend/.env` points at a deployed API.
-
-Override the backend target for direct local backend testing:
-
-```shell
-make frontend-local
-```
-
-That uses `http://127.0.0.1:3000`.
-
-Override the backend target for local SAM testing:
-
-```shell
-make frontend-sam
-```
-
-That uses `http://127.0.0.1:3001`.
-
-If you prefer not to use `make`:
-
-```shell
+```sh
+cd frontend
+npm ci
+cp .env.example .env.local
 npm run dev
 ```
 
-The frontend dev server binds to `127.0.0.1:5173`, leaving port `3000` available for FastAPI. Use SSH forwarding
-to reach it from another machine.
+The app listens at `http://127.0.0.1:5173`. The example points `ENDPOINT` at the direct FastAPI server on port 3000. Use `make backend` in another terminal from the repository root to start it. When using a protected API, set `AUTHORIZATION_TOKEN` to its read credential. Both variables belong in the server environment. Use SSH forwarding to access the Studio server from another device.
 
-The complete frontend toolchain requires Node.js `20.19+` on Node 20, `22.12+` on Node 22, or Node 24 and newer.
-The package engine range includes the test tools' requirements as well as Next.js.
+The repository root also provides these launch commands.
 
-Useful routes:
+| Command | Backend used by Next.js |
+| --- | --- |
+| `make frontend` | The configured `ENDPOINT` |
+| `make frontend-local` | Direct FastAPI at `http://127.0.0.1:3000` |
+| `make frontend-sam` | Local SAM API at `http://127.0.0.1:3001` |
 
-- `http://127.0.0.1:5173/models/nfl`
-- `http://127.0.0.1:5173/models/nfl/results`
-- `http://127.0.0.1:5173/models/nfl/how-it-works`
-- `http://127.0.0.1:5173/models/nfl/insights`
-- `http://127.0.0.1:5173/models/cfb`
-- `http://127.0.0.1:5173/models/cfb/results`
-- `http://127.0.0.1:5173/models/cfb/how-it-works`
-- `http://127.0.0.1:5173/models/nba?bankroll=500`
+## Routes and data contracts
 
-`/models/info` is retained as a redirect to `/models/nfl/how-it-works`.
-The NBA route remains directly accessible, but its global navigation tab is temporarily hidden. The visible product
-navigation is limited to NFL and CFB.
+| Route | What the reader sees |
+| --- | --- |
+| `/models/nfl`, `/models/cfb` | Favorites, spread and total Locks, then all games in kickoff order |
+| `/models/{league}/results` | Weekly, season and all-time records for spread and total picks, including Locks |
+| `/models/{league}/how-it-works` | The league's complete model explanation |
+| `/models/nfl/insights` | Power rankings and offensive and defensive EPA charts |
+| `/models/nba?bankroll=500` | First-basket pick history, newest dates first and grouped by sportsbook within each date, with sortable columns and suggested stakes |
 
-## Football UI
+The league tabs expose NFL and CFB. NBA is accessible by its direct URL. The site root opens NFL games and the legacy `/models/info` route redirects to the NFL methodology.
 
-NFL and CFB share a mobile-first expected-points dashboard. Each slate is presented by game, with favorites first,
-separate spread/total lock cards second, and the full chronological game list last. Desktop uses a semantic game
-table; mobile uses expandable game cards. CFB games appear once and can be filtered by either team's conference.
+- **Current games.** The server fetches picks and supplemental `?latest=true` grades in parallel. It filters grades by `(year_week, game_id)` before sending the matching rows to the dashboard. A missing slate displays an empty state. A failed grades request still allows picks to render. The results pages surface non-404 upstream failures. **Try Again** re-fetches the failed server route at the same URL.
+- **Results.** The results routes aggregate the history on the server and send weekly, season, and all-time records to the browser. The season filter uses `?season=` and supports reload, Back, and Forward. Unknown values select the latest available season. Records use wins–losses–pushes. Win rate excludes pushes and displays `N/A` when there are no decisions.
+- **Times and caching.** Football kickoffs arrive as `America/New_York` wall time in `YYYY-MM-DD-HH:MM`; model update times identify instants. The hydrated UI uses the device timezone for both and includes the timezone abbreviation on updates. Server data requests have a 20-second deadline, reduced to five seconds for supplemental grades. Development uses uncached fetches. Production requests the latest data at five-minute revalidation intervals.
+- **NBA stakes.** The bankroll input keeps decimal precision in the URL and preserves other query parameters. Invalid or negative amounts size bets using a zero bankroll. The [NBA archive](../archive/nba/README.md) describes the historical training notebook.
 
-Kickoff and model-update times are displayed in the browser device's timezone, including the applicable seasonal
-timezone abbreviation on update timestamps. NFL and CFB share one kickoff contract: `date_time` is an
-`America/New_York` wall-clock value in `YYYY-MM-DD-HH:MM` format, including daylight-saving transitions. Server
-rendering starts in the shared source timezone, then switches to the device timezone after hydration without creating
-a hydration mismatch.
+## Dashboard behavior and accessibility
 
-The shared visual system is intentionally dense and restrained: neutral canvas and surfaces, eight-pixel card
-corners, minimal shadows, and a custom electric ink blue (`#0B5FCC`) for interactions and lock emphasis. Lock and qualifying
-favorite cards use a medium-blue outline and compact labels instead of a separate warning color. Keep 44px touch
-targets even when reducing surrounding padding.
-Favorite cards lead with larger spread and total pick blocks above the model score; each qualifying market receives
-its own blue outline. The same market-level blue outline identifies locks in mobile all-game cards.
+Use the shared football components under `app/models/_components/expected-points/`. The mobile view uses expandable games and a horizontally scrollable Lock rail. Desktop presents a semantic table with model details on focus or hover. CFB displays each game once. A cross-conference game matches either team's conference.
 
-Favorites are device-local and stored under `sports-models:favorites:v1`, separated by league. Search covers the
-current league slate and matches team names, abbreviations, aliases, and CFB conferences.
-If browser storage is blocked or full, favorites remain usable in memory until reload and the manager explains
-that they cannot be saved. Both storage reads and writes are guarded.
-Favorite cards with a qualifying spread and/or total use the same light-blue outline as lock cards and display a
-separate compact tag for each qualifying market.
-When a current-slate game has a graded result, every presentation of its individual market pick uses a green win or
-red loss outline. Standard picks remain unfilled, while locks add a light matching fill and retain a lock label.
-Pushes use the same outlined-versus-filled distinction in neutral colors, and expanded model details state outcomes
-in text as “Pick won,” “Pick lost,” or “Pick pushed.” Results are matched to current picks by `year_week` and `game_id`.
-Graded cards replace their now-obsolete kickoff label with a compact `Final` status and the away/home final score.
-This applies to favorites, lock cards, mobile game cards, and the desktop game-status column.
-Current-picks pages treat results as supplemental data, so they still render ungraded picks if that request temporarily
-fails; the dedicated results pages continue to surface non-404 upstream failures.
-Current-slate pages render an empty state for a picks API `404`, including NBA. The football server pages filter
-graded results to matching current-slate keys before passing them to the browser, avoiding historical payload growth
-in the client props. They request `?latest=true` so historical rows are also excluded from the upstream response.
-Results endpoints additionally accept validated `season` and `week` filters; omitted filters retain the full-history
-response used by dedicated results pages. Server requests have a 20-second deadline, shortened to five seconds
-for supplemental current-slate results so a stalled results service cannot hold up picks indefinitely.
-Each finalized market states the relevant actual result in plain text: spreads use the picked team's perspective,
-such as `Final: SAC lost by 11` or `Final: NDSU won by 26`, while totals show only the combined score, such as
-`Final: 66`. Final favorite and lock surfaces omit their pregame-only detail blocks; expandable and hover details
-retain deeper model context.
-The slate header exposes only the game-search field; favorite-team management opens from the Favorites section's
-`Edit teams` action. The manager keeps its search field fixed above an independently scrolling result list and resets
-that list to the top whenever the query changes. Mobile sheets lock the document for their full open lifetime and
-follow the browser's visual viewport, keeping filtered results above the iOS software keyboard.
-Dialogs move focus to their search field, contain Tab/Shift+Tab navigation, close with Escape, and restore focus to
-the opener. Section labels reference their visible headings. The NBA table supports keyboard sorting with announced
-sort direction. The bankroll field supports typing decimal amounts, retains the entered precision in shareable URLs,
-and preserves unrelated URL parameters. Invalid or negative URL amounts size bets using a zero bankroll.
+Search accepts team names, abbreviations, aliases, and CFB conferences, with or without accents. Selecting a game focuses its visible details control. Favorite teams are stored by league under `sports-models:favorites:v1`. When storage is unavailable, the manager explains that selections last until reload.
 
-Team metadata is generated into `app/generated/cfb-teams.json` and `app/generated/nfl-teams.json`; the shared resolver
-in `app/lib/team-data.ts` consumes those files at build time. Logo images are cached under
-`public/teams/<league>/`, so browsers never need to call CFBD, nflverse, or ESPN. Unmatched feed names and unavailable
-assets retain the monogram fallback.
+Keep 44px interaction targets, eight-pixel card radii, and the blue `#0B5FCC` accent. Tag Locks by market. Once a game is graded, show the final score and give each market its own outcome text and outline. Show a spread result from the picked team's perspective and a total as the combined score. Use green for wins, red for losses, and a neutral treatment for pushes. Only Locks receive the matching fill.
 
-Refresh the 2026 CFB catalog from the repository root with:
+Dialogs focus the search field, contain Tab navigation, and close with Escape, returning focus to the opener. Mobile dialogs follow the visual viewport and lock page scrolling while the keyboard is open. Keep the favorite manager's search field visible and scroll its result list back to the top for a new query.
 
-```shell
-make sync-cfb-teams YEAR=2026
-```
+## Team assets and methodology
 
-The target loads `CFBD_API_KEY` from the root `.env`, calls the FBS teams endpoint, selects the standard 128px logo
-when available, and atomically rewrites the deterministic manifest after caching the images. The bearer token is not
-written into generated output. NFL uses the nflverse release catalog consumed by the model's
-`nflreadpy.load_teams()` boundary:
+`app/lib/team-data.ts` resolves the generated catalogs in `app/generated/`. Logos are served from `public/teams/{league}/`, with a monogram fallback. Preserve team IDs used in stored favorites. From the repository root, run the target for the catalog you need.
 
-```shell
+```sh
 make sync-nfl-teams
+make sync-cfb-teams YEAR=2026
 make sync-football-teams YEAR=2026
 ```
 
-Commit changed manifests and logo assets after reviewing them. Re-running a sync is safe; unchanged manifests are not
-rewritten, transient logo failures retain an existing cached file, and no account or runtime API credential is exposed
-to the frontend.
+The CFB sync reads `CFBD_API_KEY` from the repository root's `.env`. NFL uses the nflverse team catalog. Review and commit the changed local assets and manifests. Team logos are local; NFL methodology and insights also reference published chart images.
 
-The results routes use the existing pick-results responses. They calculate season-specific summaries from graded game
-rows, keep the selected season in `?season=`, and show a designed empty state when results are not available. Summary
-cards lead with spread and total locks, followed by all spread and total picks; there is no separate predicted-games
-tile because every metric already includes its graded-pick count. Records without a win or loss show `N/A`, including
-all-push records; the API represents those win rates as `null`. Public explanations are maintained in
-`content/nfl-how-it-works.md` and `content/cfb-how-it-works.md`, served at each league's How It Works route and linked
-from its navigation. Both pages use `ModelMethodology`, preserving nested headings, lists, links, inline code, and
-responsive Markdown images. The NFL explanation retains the detailed former production Info-page content.
+Edit [NFL methodology](content/nfl-how-it-works.md) and [CFB methodology](content/cfb-how-it-works.md) for changes to the model readers use. The shared renderer supports headings through level three, lists, links, inline code, and responsive images. On a version change, check the complete explanation against the league recipe, including inputs, training history, opponent adjustment, confidence, Locks, update timing, and limitations. Coordinate publication with the backend release. The [evaluation and release guide](../docs/expected-points-backtesting.md#from-an-improvement-idea-to-a-release) owns the release preparation workflow.
 
-Write these pages as complete explanations of the current models, not release-centered narratives. Cover the
-inputs, training, predictions, confidence, update behavior, and limitations alongside opponent adjustment.
-For every model version change, review the relevant public Markdown alongside its `UNRELEASED.md` (or already
-prepared `releases/vN.N.md`): update the
-methodology version, shipped features, training window, opponent adjustments, limitations, confidence/lock rules,
-and refresh timing. Remove completed future ideas. Review both pages for shared changes and coordinate frontend
-publication with the backend model release. Mathematical explanations such as ridge regression belong here;
-code paths, deployment steps, and backtest results do not. Release notes describe the differences, while these
-pages describe the whole model. Operational instructions remain in developer READMEs. Large internal reports live
-only in Git-ignored `.backtests/expected_points/reports/` at the repository root, alongside the existing detailed
-comparison and experiment directories; they are not included in the site or pushed to Git.
-Before the model change's original merge, run root `make prepare-model-release` and commit the resulting notes,
-empty drafts, `model-versions.json`, and these methodology pages together. Git records a prepared release; Supabase
-records deployment/live status. If model changes continue after preparation, reopen the consolidated draft from the
-unpublished notes, update these methodology pages, and rerun preparation to amend that unpublished release. Nonblank
-drafts block deployment. Backend deployment does not create another documentation commit.
-Model Insights is limited to the live power-ranking and offensive/defensive EPA views. Power rankings come from a
-supplemental LightGBM win classifier that averages home-and-away matchups; expected-points forecasts use ridge
-regression. The dynamic moving-average explanation remains in How It Works.
+## Verification and deployment
 
-## Checks
+From `frontend/`, run the following checks. Playwright starts its own mock API on port 4010 and app on port 5173. Stop other development servers on those ports first. The browser suite blocks requests to outside hosts, including live chart images.
 
-Typecheck:
-
-```shell
-npm run typecheck
-```
-
-Production build:
-
-```shell
-npm run build
-```
-
-Lint and unit tests:
-
-```shell
+```sh
 npm run lint
-npm run test
-```
-
-Browser tests use a local mock API and block browser requests to external hosts, including live chart images:
-
-```shell
-npx playwright install
+npm run typecheck
+npm test
+npm run build
+npx playwright install chromium
 npm run test:e2e
 ```
 
-## Vercel
+After an API schema change, start the local backend on port 3000, run `npm run codegen` in `frontend/`, and review `app/types/generated/openapi.ts`. The generated schema includes administrative endpoints. The public app requires only read access.
 
-Keep `frontend` as the Vercel project root and allow Vercel to detect Next.js. Set
-`ENDPOINT` and `AUTHORIZATION_TOKEN` in both Preview and Production environments.
-NFL, CFB, and NBA pages render at request time while their backend data is cached for
-five minutes. The production build also bundles Inter from the locked Fontsource package, so compilation needs no
-model API or font service.
+Vercel uses `frontend` as the project root and the Next.js preset. Configure `ENDPOINT` and `AUTHORIZATION_TOKEN` for Preview and Production. Data pages render on request. Inter is bundled locally, so building the app requires neither a live model endpoint nor a font service.
 
-The football games pages fetch the current slate and supplemental results. Their results routes handle a missing
-result set as an empty state, allowing the first season to launch before graded data exists.
-
-## Generated API types
-
-Regenerate `app/types/generated/openapi.ts` with `npm run codegen` against the current local backend after API changes.
-The generated contract includes admin-only asynchronous current-slate update submission and
-`GET /model-update-jobs/{run_key}`. These operational endpoints are not called by the public frontend; keep its
-existing read-only credentials and UI.
-
-The scoped `@typescript-eslint/typescript-estree` minimatch override supplies the patched 11.x matcher while
-upstream still requires vulnerable 10.x. Remove the override when upstream accepts a patched release. Validate
-with lint, TypeScript, unit tests, and the browser suite after changing it.
+The scoped `minimatch` override in `package.json` keeps the ESLint TypeScript parser on the patched matcher. Revisit it when updating `@typescript-eslint/typescript-estree` and rerun lint and the frontend suite.

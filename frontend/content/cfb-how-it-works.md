@@ -26,9 +26,9 @@ These measures describe different aspects of performance: overall value, consist
 
 ## How the score model learns
 
-A ridge-regression score model learns to predict each team's actual points directly. Sportsbook-implied points are ordinary inputs alongside football information; there is no fixed market-score starting value added to the prediction. For a home spread `s` and total `t`, the implied-point features are `(t-s)/2` and `(t+s)/2`. The model learns their weights from training data, and forecasts are floored at zero. It can also be retrained with every sportsbook-derived score feature removed; that is a separate fit, rather than replacing lines with zero during prediction.
+The score model fits a ridge regression to each team's actual points. With home spread `s` and total `t`, the market implies `(t-s)/2` points for the home team and `(t+s)/2` for the away team. For example, a home favorite at -3 in a game with a 45-point total implies scores of 24 and 21. The model learns how much weight to give those estimates alongside the football inputs.
 
-The forecast is `max(0, intercept + sum(weight × input))`. The normal release includes sportsbook features, and it can still learn to give them substantial weight. Removing them requires retraining; the betting workflow still needs lines to select and grade bets.
+The forecast is `max(0, intercept + sum(weight × input))`. The zero floor keeps predicted scores nonnegative. Researchers can test the market's contribution by refitting the model without sportsbook inputs. Both versions use market lines afterward to select and grade picks.
 
 Ridge penalizes large coefficients so weak or noisy inputs receive smaller weights. The model selects the penalty and how strongly to shrink the team-performance inputs using one chronological validation split inside the earlier training history. It can reduce the entire team-performance group to zero when that earlier validation favors market and context inputs. These choices are made again as training history grows; they are not chosen from the upcoming games.
 
