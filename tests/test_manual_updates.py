@@ -190,11 +190,13 @@ def test_acceptance_record_does_not_overwrite_completed_or_failed_worker(setup, 
     rows, _ = setup
     def delivered_during_create(client, *, plan, **kwargs):
         rows[plan.run_key]['status'] = 'failed'
-        rows[plan.run_key]['last_error'] = 'training failed immediately'
+        rows[plan.run_key]['last_error'] = 'private notebook failure detail'
     monkeypatch.setattr(manual, 'ensure_update_schedule', delivered_during_create)
     result = manual.submit_manual_update(ExpectedPointsLeague.NFL, 'will', 'same')
     assert result['status'] == 'failed'
-    assert result['last_error'] == 'training failed immediately'
+    assert result['last_error'] == 'Model update failed. See the training logs for this run.'
+    assert 'private notebook failure detail' not in str(result)
+    assert manual.get_manual_update_status(result['run_key']) == result
 
 
 @pytest.mark.parametrize('minute, expected', [(50, 'not_scheduled'), (61, 'scheduled')])

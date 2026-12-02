@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import defaultdict
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 import hashlib
@@ -23,9 +24,9 @@ from src.sports.football.update_timing import DELIVERY_EXPIRY, STALE_CLAIM_AGE
 from src.utils.db.sports_models_db import (
     expire_scheduled_model_update,
     get_expected_points_picks,
-    get_expected_points_results,
     get_schedule_coordinator_state,
     get_scheduled_model_updates,
+    get_ungraded_pick_keys,
     set_scheduled_model_update_status,
     update_schedule_coordinator_state,
     upsert_scheduled_model_update,
@@ -151,19 +152,13 @@ def handler(event: Mapping[str, Any], context: Any) -> dict[str, Any]:
                 now=_planning_eligibility_time(now),
             )
             desired = build_update_plans(week_plan, now=now) if week_plan else []
-            results = get_expected_points_results(league, latest=True) if picks else []
-            graded_ids = {str(result["game_id"]) for result in results}
-            pending_picks = [pick for pick in picks if str(pick["game_id"]) not in graded_ids]
-            pending_ids = {str(pick["game_id"]) for pick in pending_picks}
-            pending_started = any(
-                game.game_id in pending_ids and game.kickoff <= now for game in games
-            )
+            feed_seasons = sorted({game.season for game in games})
+            pending_picks = get_ungraded_pick_keys(league, seasons=feed_seasons)
+            pending_grading = _needs_grading_recheck(games, pending_picks, _latest_pick_week(picks), now)
             # Normal training already grades saved picks. Once that cadence stops,
             # keep a small result-only job alive through the end of the season.
             if not desired or (week_plan and week_plan.cadence == "offseason"):
-                grading = build_grading_plan(league, games=games, pending_picks=pending_picks, now=now)
-                if grading:
-                    desired.append(grading)
+                desired.extend(build_grading_plans(league, games=games, pending_picks=pending_picks, now=now))
             result = reconcile_update_schedules(
                 scheduler_client,
                 league=league,
@@ -180,7 +175,7 @@ def handler(event: Mapping[str, Any], context: Any) -> dict[str, Any]:
                     "cancelled": result["cancelled"],
                 }
             )
-            _save_next_check(league, games=games, now=now, pending_grading=pending_started)
+            _save_next_check(league, games=games, now=now, pending_grading=pending_grading)
         except Exception as exc:
             LOGGER.exception("%s schedule planning failed", league.value.upper())
             failures.append(f"{league.value}: {exc}")
@@ -214,14 +209,15 @@ def select_plannable_week(
     """Select the one week allowed to publish without crossing unresolved picks."""
 
     compare_time = _aware(now)
+    latest_week = _latest_pick_week(latest_picks)
     relevant = sorted(
-        (game for game in games if game.league is league),
+        (game for game in games if game.league is league
+         and (latest_week is None or (game.season, game.week) >= latest_week)),
         key=lambda game: game.kickoff.astimezone(UTC),
     )
     if not relevant:
         return None
 
-    latest_week = _latest_pick_week(latest_picks)
     if latest_week is not None:
         active_games = _games_for_week(relevant, *latest_week)
         if active_games and not _week_is_complete(active_games):
@@ -240,14 +236,6 @@ def select_plannable_week(
             next_week = _next_same_season_week(relevant, latest_week, compare_time)
             if next_week is not None:
                 return PlannableWeek(tuple(next_week))
-
-            next_season = _next_future_week(relevant, compare_time)
-            if next_season is None:
-                return None
-            first_kickoff = min(game.kickoff.astimezone(UTC) for game in next_season)
-            if first_kickoff - compare_time.astimezone(UTC) > ACTIVE_HORIZON:
-                return PlannableWeek(tuple(next_season), cadence="offseason")
-            return PlannableWeek(tuple(next_season), cadence="active")
 
     next_week = _next_future_week(relevant, compare_time)
     if next_week is None:
@@ -342,31 +330,50 @@ def build_update_plans(
     return sorted(plans, key=lambda plan: plan.scheduled_for)
 
 
-def build_grading_plan(
+def _needs_grading_recheck(
+    games: Sequence[ScheduledGame],
+    pending_picks: Sequence[Mapping[str, Any]],
+    published_week: tuple[int, int] | None,
+    now: datetime,
+) -> bool:
+    started = {(game.season, game.game_id): game for game in games if game.kickoff <= now}
+    for pick in pending_picks:
+        season = int(pick["season"])
+        game = started.get((season, str(pick["game_id"])))
+        # An unfinished game from an older slate can remain on a feed after cancellation.
+        if game and (game.completed or (season, int(pick["week"])) == published_week):
+            return True
+    return False
+
+
+def build_grading_plans(
     league: ExpectedPointsLeague,
     *,
     games: Sequence[ScheduledGame],
     pending_picks: Sequence[Mapping[str, Any]],
     now: datetime,
-) -> ScheduledUpdatePlan | None:
-    # The latest-picks view supplies one saved slate. A postponed game's feed
-    # week may change after publication, while its saved pick keeps its week.
-    saved_week = _latest_pick_week(pending_picks)
-    if saved_week is None:
-        return None
-    season, week = saved_week
-    pending_ids = {str(pick["game_id"]) for pick in pending_picks}
-    completed = [game for game in games if game.league is league and game.season == season
-                 and game.game_id in pending_ids and game.completed]
-    if not completed:
-        return None
-    scheduled_for = max(_aware(now) + PLANNER_LEAD,
-                        max(game.kickoff for game in completed) + timedelta(hours=8))
-    return _make_plan(
-        league, season, week, window_key="grading",
-        game_date=scheduled_for.astimezone(EASTERN).date(), scheduled_for=scheduled_for,
-        kickoff_at=None, reason="grade completed saved picks without retraining",
-    )
+) -> list[ScheduledUpdatePlan]:
+    """Schedule each saved slate using final games, including games moved to another feed week."""
+    completed = {
+        (game.season, game.game_id): game.kickoff
+        for game in games if game.league is league and game.completed
+    }
+    slate_kickoffs: dict[tuple[int, int], list[datetime]] = defaultdict(list)
+    for pick in pending_picks:
+        season = int(pick["season"])
+        kickoff = completed.get((season, str(pick["game_id"])))
+        if kickoff is not None:
+            slate_kickoffs[(season, int(pick["week"]))].append(kickoff)
+
+    plans = []
+    for (season, week), kickoffs in sorted(slate_kickoffs.items()):
+        scheduled_for = max(_aware(now) + PLANNER_LEAD, max(kickoffs) + timedelta(hours=8))
+        plans.append(_make_plan(
+            league, season, week, window_key="grading",
+            game_date=scheduled_for.astimezone(EASTERN).date(), scheduled_for=scheduled_for,
+            kickoff_at=None, reason="grade completed saved picks without retraining",
+        ))
+    return plans
 
 
 def _make_plan(

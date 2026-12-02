@@ -70,3 +70,15 @@ def test_local_auth_bypass_is_limited_to_local_execution(monkeypatch):
 
     monkeypatch.setenv("AWS_SAM_LOCAL", "true")
     assert "admin" in main.api_key_auth(None)
+
+
+def test_http_credentials_are_scoped_to_the_api_lambda():
+    import yaml
+
+    template = yaml.load((Path(__file__).resolve().parents[1] / "template.yaml").read_text(), Loader=yaml.BaseLoader)
+    shared = template["Globals"]["Function"]["Environment"]["Variables"]
+    keys = {"ADMIN_API_KEY", "FRONT_END_API_KEY", "READ_API_KEY", "NBA_API_KEY", "AWS_API_KEY"}
+    for name, resource in template["Resources"].items():
+        if resource["Type"] == "AWS::Serverless::Function":
+            environment = shared | resource["Properties"]["Environment"]["Variables"]
+            assert keys.intersection(environment) == (keys if name == "ApiLambdaFunction" else set()), name

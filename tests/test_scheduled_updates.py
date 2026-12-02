@@ -111,7 +111,7 @@ def test_aws_scheduled_update_marks_failed_run_for_retry(monkeypatch):
         (
             "aws-scheduler:nfl:2026:1:opening",
             "failed",
-            {"error": "notebook failed"},
+            {},
         )
     ]
 

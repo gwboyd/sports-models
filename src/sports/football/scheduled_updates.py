@@ -142,7 +142,7 @@ def run_scheduled_expected_points_update(
                     "run_key": run_key,
                     "recovered": True,
                 }
-            set_scheduled_model_update_status(run_key, "failed", error=str(exc))
+            set_scheduled_model_update_status(run_key, "failed")
         raise
     LOGGER.info(
         "Completed scheduled %s update for season=%s week=%s",
