@@ -417,6 +417,10 @@ def run_walk_forward(
         train_elapsed = time.perf_counter() - cutoff_started
         training = getattr(run, "eval_results", None)
         training_metadata = {}
+        if metadata_path is not None:
+            # The JSON is the commit marker for both Parquet payloads. A stopped
+            # replacement must leave a cache miss, never new data under the old key.
+            metadata_path.unlink(missing_ok=True)
         if training is not None and not training.empty:
             training = training.copy()
             training["lock_training_cutoff"] = cutoff.isoformat()

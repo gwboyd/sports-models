@@ -213,6 +213,31 @@ def test_cutoff_cache_reuses_rows_and_invalidates_after_history_correction(tmp_p
     assert third.cache_hits == 0
 
 
+def test_interrupted_refit_cannot_reuse_predictions_under_old_inputs(tmp_path, monkeypatch):
+    from src.model_patterns.expected_points import backtesting
+
+    monkeypatch.setattr(backtesting, "run_expected_points_at_cutoff", _fake_cutoff_run)
+    recipe = TinyRecipe("version:1.0")
+    spec = BacktestSpec(profile="quick", cache_root=tmp_path)
+    original = _historical_frame()
+    expected = run_walk_forward(original, recipe, spec).predictions
+    corrected = original.copy()
+    corrected.loc[corrected.game_id == "2024_1_0", "home_score"] += 7
+
+    def interrupt_publish(*_args):
+        raise OSError("Interrupted cache metadata write")
+
+    with monkeypatch.context() as interrupted:
+        interrupted.setattr(backtesting, "_write_json_atomic", interrupt_publish)
+        with pytest.raises(OSError, match="Interrupted cache metadata"):
+            run_walk_forward(corrected, recipe, spec)
+
+    recovered = run_walk_forward(original, recipe, spec)
+    pd.testing.assert_frame_equal(expected, recovered.predictions)
+    assert recovered.trained_cutoffs == 1
+    assert recovered.cache_hits == 1
+
+
 def test_cutoff_cache_rejects_missing_declared_lock_training(tmp_path, monkeypatch):
     monkeypatch.setattr(
         "src.model_patterns.expected_points.backtesting.recipe_code_identity", lambda _league: "fixture",
@@ -565,6 +590,14 @@ def test_single_run_artifact_includes_report_and_timing(tmp_path, monkeypatch, c
         "src.model_patterns.expected_points.backtesting.run_expected_points_at_cutoff",
         _fake_cutoff_run,
     )
+    import json
+    import subprocess
+    from pathlib import Path
+
+    source_sha = subprocess.check_output(
+        ["git", "rev-parse", "HEAD"], cwd=Path(__file__).parent, text=True,
+    ).strip()
+    monkeypatch.chdir(tmp_path)
     caplog.set_level("INFO")
     run = run_walk_forward(
         _historical_frame(),
@@ -572,6 +605,8 @@ def test_single_run_artifact_includes_report_and_timing(tmp_path, monkeypatch, c
         BacktestSpec(profile="quick", cache_root=tmp_path / "cache"),
     )
     artifact = write_run_artifacts(run, tmp_path / "run")
+    manifest = json.loads((artifact / "manifest.json").read_text())
+    assert manifest["git_identity"].removesuffix("-dirty") == source_sha
     loaded = load_backtest_run(artifact)
     assert loaded.elapsed_seconds >= 0
     assert len(loaded.cutoff_timings) == 2
@@ -579,6 +614,30 @@ def test_single_run_artifact_includes_report_and_timing(tmp_path, monkeypatch, c
     report = (artifact / "report.md").read_text(encoding="utf-8")
     assert "## Records" in report
     assert "95% season-week interval" in report
+
+
+def test_reused_run_retains_original_fit_manifest_and_evidence(tmp_path, monkeypatch):
+    from scripts import backtest_expected_points as cli
+    from src.model_patterns.expected_points import backtest_artifacts
+
+    monkeypatch.setattr(
+        "src.model_patterns.expected_points.backtesting.run_expected_points_at_cutoff", _fake_cutoff_run,
+    )
+    run = run_walk_forward(
+        _historical_frame(), TinyRecipe("version:1.0"), BacktestSpec(profile="quick", use_cache=False),
+    )
+    run = replace(run, lock_training=run.predictions.iloc[:1])
+    monkeypatch.setattr(backtest_artifacts, "_git_identity", lambda: "original-fit-commit")
+    source = write_run_artifacts(run, tmp_path / "source")
+    monkeypatch.setattr(backtest_artifacts, "_git_identity", lambda: "recovery-commit")
+    destination = tmp_path / "baseline"
+    request = SimpleNamespace(baseline_frame=None, candidate_frame=None)
+
+    cli._load_or_run(request, f"artifact:{source}", candidate=False, output=destination)
+
+    for name in ("manifest.json", "predictions.parquet", "summary.json", "lock_training.parquet", "report.md"):
+        assert (destination / name).read_bytes() == (source / name).read_bytes()
+    pd.testing.assert_frame_equal(load_backtest_run(destination).predictions, run.predictions)
 
 
 def test_notebook_inspection_exposes_exact_home_and_away_score_features():
