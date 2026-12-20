@@ -26,6 +26,26 @@ create table if not exists sports_models.model_releases (
     check (version = major_version::text || '.' || minor_version::text)
 );
 
+-- Authority changes only at an explicit cutover. Local plans stay on the Mac.
+create table if not exists sports_models.football_training_owner (
+    singleton boolean primary key default true check (singleton),
+    owner text not null check (owner in ('aws', 'studio')),
+    studio_sha text check (studio_sha ~ '^[0-9a-f]{40}$')
+);
+insert into sports_models.football_training_owner (owner) values ('aws')
+    on conflict (singleton) do nothing;
+alter table sports_models.football_training_owner enable row level security;
+
+-- A lost response after commit must not produce a second update or grading batch.
+create table if not exists sports_models.studio_publications (
+    run_key text primary key,
+    league text not null check (league in ('nfl', 'cfb')),
+    update_id bigint not null,
+    write_time timestamptz not null,
+    unique (league, update_id)
+);
+alter table sports_models.studio_publications enable row level security;
+
 create table if not exists sports_models.schedule_coordinator_state (
     league text primary key,
     next_check_at timestamptz not null default now(),

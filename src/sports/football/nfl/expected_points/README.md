@@ -70,7 +70,7 @@ the earlier rows. Use a copy of the frame and configuration for experiments.
 Power rankings use a separate chronologically tuned LightGBM win classifier with team efficiency inputs. Each team
 faces every other team at home and away in the simulation, using its current form or next-week form during a bye.
 Those probabilities feed the rankings chart. The notebook also renders offensive and defensive EPA charts.
-Publishing requires the notebook’s write authorization. A read-only inspection can build the charts locally. The
+Direct chart uploads require notebook write authorization. The [Studio worker](../../../../../docs/studio-training.md) exports chart buffers from a read-only run and uploads them only after publishing the corresponding picks. The
 ridge score pipeline does not produce a tree feature-importance chart.
 
 ## Changing or running this model

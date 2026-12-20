@@ -31,7 +31,7 @@ The frontend opens at `http://127.0.0.1:5173`. Local API docs are at `http://127
 | --- | --- |
 | [Next.js frontend](frontend/README.md) | Fetches model data on the server and renders games, team favorites, results, and methodology. |
 | [FastAPI entry point](main.py) | Authenticates HTTP requests and mounts the NFL, CFB, NBA, and job-status routes. Mangum adapts these routes to API Gateway. |
-| [Football scheduling](src/sports/football/schedule_coordinator.py) | Selects the model week and reconciles one-time EventBridge schedules. Automatic and on-demand schedules invoke the same serialized training Lambda. |
+| [Football scheduling](src/sports/football/schedule_coordinator.py) | Selects slates and grading windows for EventBridge or the [native Studio worker](docs/studio-training.md). AWS remains the publisher throughout shadow testing. |
 | [Training runtime](src/model_patterns/expected_points/runtime.py) | Executes the league notebook through Papermill. Shared tracking preserves started picks, records changes and grades completed games. |
 | [Database access](src/utils/db/sports_models_db.py) | Reads and writes the backend-only Postgres schema. Production uses Supabase. NBA uploads replace picks for the supplied dates in one transaction. |
 | [Infrastructure](template.yaml) | Defines the HTTP API, three Lambda functions, schedules, roles, and failure queues. The functions share a Lambda image built from this repository. |

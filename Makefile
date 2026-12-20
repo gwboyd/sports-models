@@ -19,6 +19,8 @@ help:
 	@echo "  make sam-invoke-health  Invoke the API Lambda with the sample health event"
 	@echo "  make sam-api            Run the SAM local API on 127.0.0.1:3001"
 	@echo "  make prepare-model-release Choose versions and prepare release notes before commit/merge"
+	@echo "  make studio-shadow       Select the local, read-only football worker"
+	@echo "  make studio-deploy       Deploy football recipes to Studio after cutover"
 	@echo "  make sam-deploy         Confirm and deploy committed versions from clean main"
 	@echo "  make sam-register-releases Retry release registration after a successful SAM deploy"
 
@@ -189,3 +191,8 @@ sam-deploy:
 sam-register-releases:
 	set -a && source .env && set +a && \
 	.venv/bin/python scripts/deploy_models.py --register-only
+
+.PHONY: studio-shadow studio-deploy
+studio-shadow studio-deploy:
+	set -a && source .env && set +a && \
+	.venv/bin/python -m scripts.deploy_studio $(if $(filter studio-shadow,$@),--shadow)

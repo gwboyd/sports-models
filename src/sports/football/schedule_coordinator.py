@@ -130,6 +130,8 @@ def handler(event: Mapping[str, Any], context: Any) -> dict[str, Any]:
         raise ValueError(f"Unsupported coordinator job: {event.get('job')!r}")
     if not is_aws_lambda_runtime():
         raise PermissionError("Schedule reconciliation requires the deployed AWS coordinator")
+    if os.getenv("AWS_TRAINING_STATE") == "DISABLED":
+        return {"status": "retired", "outcomes": []}
     configuration = scheduler_configuration()
     scheduler_client = boto3.client("scheduler")
     now = datetime.now(UTC)
@@ -149,22 +151,7 @@ def handler(event: Mapping[str, Any], context: Any) -> dict[str, Any]:
                 )
                 continue
 
-            games = load_schedule(league, now=now)
-            picks = get_expected_points_picks(league, latest=True)
-            week_plan = select_plannable_week(
-                league,
-                games=games,
-                latest_picks=picks,
-                now=_planning_eligibility_time(now),
-            )
-            desired = build_update_plans(week_plan, now=now) if week_plan else []
-            feed_seasons = sorted({game.season for game in games})
-            pending_picks = get_ungraded_pick_keys(league, seasons=feed_seasons)
-            pending_grading = _needs_grading_recheck(games, pending_picks, _latest_pick_week(picks), now)
-            # Normal training already grades saved picks. Once that cadence stops,
-            # keep a small result-only job alive through the end of the season.
-            if not desired or (week_plan and week_plan.cadence == "offseason"):
-                desired.extend(build_grading_plans(league, games=games, pending_picks=pending_picks, now=now))
+            games, desired, pending_grading = plan_league(league, now=now)
             result = reconcile_update_schedules(
                 scheduler_client,
                 league=league,
@@ -189,6 +176,29 @@ def handler(event: Mapping[str, Any], context: Any) -> dict[str, Any]:
     if failures:
         raise RuntimeError("; ".join(failures))
     return {"status": "success", "outcomes": outcomes}
+
+
+def plan_league(
+    league: ExpectedPointsLeague, *, now: datetime,
+) -> tuple[list[ScheduledGame], list[ScheduledUpdatePlan], bool]:
+    """Build the same slate and grading windows for either execution host."""
+    games = load_schedule(league, now=now)
+    picks = get_expected_points_picks(league, latest=True)
+    week_plan = select_plannable_week(
+        league,
+        games=games,
+        latest_picks=picks,
+        now=_planning_eligibility_time(now),
+    )
+    desired = build_update_plans(week_plan, now=now) if week_plan else []
+    feed_seasons = sorted({game.season for game in games})
+    pending_picks = get_ungraded_pick_keys(league, seasons=feed_seasons)
+    pending_grading = _needs_grading_recheck(games, pending_picks, _latest_pick_week(picks), now)
+    # Normal training already grades saved picks. Once that cadence stops,
+    # keep a small result-only job alive through the end of the season.
+    if not desired or (week_plan and week_plan.cadence == "offseason"):
+        desired.extend(build_grading_plans(league, games=games, pending_picks=pending_picks, now=now))
+    return games, desired, pending_grading
 
 
 def scheduler_configuration() -> dict[str, str]:

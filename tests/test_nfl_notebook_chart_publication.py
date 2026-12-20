@@ -40,6 +40,7 @@ def test_read_only_chart_cell_never_creates_s3_client(monkeypatch, with_importan
         **buffers,
         "feature_importance_buf": importance,
         "should_write_database": False,
+        "export_batch": False,
         # These values cannot override the already resolved write authority.
         "client_name": "api",
         "allow_non_aws_write": True,
@@ -67,7 +68,7 @@ def test_authorized_chart_cell_publishes_expected_buffers(monkeypatch, with_impo
                ("rankings_buf", "offensive_epa_buf", "defensive_epa_buf")}
     importance = BytesIO(b"importance") if with_importance else None
     namespace = {**buffers, "feature_importance_buf": importance,
-                 "should_write_database": True}
+                 "should_write_database": True, "export_batch": False}
     exec(compile(_publication_source(), str(NOTEBOOK), "exec"), namespace)
     assert clients == ["s3"]
     expected = [
@@ -92,3 +93,25 @@ def test_nfl_notebook_schema_and_python_cells_remain_valid():
     for index, cell in enumerate(notebook["cells"]):
         if cell["cell_type"] == "code":
             ast.parse("".join(cell.get("source", [])), filename=f"cell-{index}")
+
+
+def test_studio_chart_export_is_local_and_preserves_upload_bytes(monkeypatch, tmp_path):
+    import base64
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("S3 client created during read-only export")
+
+    monkeypatch.setitem(sys.modules, "boto3", SimpleNamespace(client=forbidden))
+    result = tmp_path / "batch.json"
+    namespace = {
+        "should_write_database": False, "export_batch": True, "update_result_response": {"batch": {}},
+        "json": json, "result_path": result, "rankings_buf": BytesIO(b"ranking"),
+        "offensive_epa_buf": BytesIO(b"offense"), "defensive_epa_buf": BytesIO(b"defense"),
+        "feature_importance_buf": None,
+    }
+    exec(compile(_publication_source(), str(NOTEBOOK), "exec"), namespace)
+    payload = json.loads(result.read_text())
+    assert payload["batch"] == {}
+    assert {k: base64.b64decode(v) for k, v in payload["charts"].items()} == {
+        "power_rankings": b"ranking", "offensive_epa": b"offense", "defensive_epa": b"defense",
+    }

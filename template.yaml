@@ -4,6 +4,10 @@ Description: >
   AWS SAM Template for your FastAPI application
 
 Parameters:
+  AwsTrainingState:
+    Type: String
+    Default: ENABLED
+    AllowedValues: [ENABLED, DISABLED]
   HttpApiName:
     Type: String
     Default: sports-models-http-api
@@ -65,6 +69,7 @@ Globals:
       - arm64
     Environment:
       Variables:
+        AWS_TRAINING_STATE: !Ref AwsTrainingState
         LOCALHOST: !Ref Localhost
         ENVIRONMENT: !Ref EnvironmentName
         SUPABASE_DB_URL: !Ref SupabaseDbUrl
@@ -279,7 +284,7 @@ Resources:
             Description: Plan the daily 5 AM and upcoming NFL/CFB game-window updates
             ScheduleExpression: cron(45 4 * * ? *)
             ScheduleExpressionTimezone: America/New_York
-            State: ENABLED
+            State: !Ref AwsTrainingState
             FlexibleTimeWindow:
               Mode: "OFF"
             Input: '{"job":"coordinate_expected_points_updates"}'
@@ -293,7 +298,7 @@ Resources:
             Description: Reconcile same-day NFL and CFB kickoff schedule changes
             ScheduleExpression: cron(0 12 * * ? *)
             ScheduleExpressionTimezone: America/New_York
-            State: ENABLED
+            State: !Ref AwsTrainingState
             FlexibleTimeWindow:
               Mode: "OFF"
             Input: '{"job":"coordinate_expected_points_updates"}'
