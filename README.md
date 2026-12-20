@@ -1,6 +1,6 @@
 # Sports models
 
-Boyd's Picks shows projected scores, spread and total picks, and graded records for NFL and college football. An NBA first-basket page also displays uploaded picks and sizes suggested stakes using the reader's bankroll.
+Boyd's Picks shows projected scores, spread and total picks, and graded records for NFL and college football, including the NFL playoffs and the College Football Playoff. Other college bowl games are excluded. An NBA first-basket page also displays uploaded picks and sizes suggested stakes using the reader's bankroll.
 
 ## Run locally
 

@@ -24,6 +24,39 @@ test("CFB renders each game once and offers a conference filter", async ({ page 
 });
 
 for (const width of [390, 1280]) {
+  test(`playoff labels and shareable results filters at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto("/models/cfb");
+    await expect(page.getByText("2026 · CFP National Championship")).toBeVisible();
+    await expect(page.getByText("No picks met the playoff Lock criteria for this round.")).toBeVisible();
+
+    await page.goto("/models/nfl/results?season=2024");
+    const filter = page.getByRole("combobox", { name: "Games" });
+    const spread = page.locator("[aria-labelledby='season-summary'] article").nth(2);
+    await expect(spread).toContainText("66.7% win rate");
+    await filter.selectOption("playoffs");
+    await expect(page).toHaveURL(/season=2024&phase=playoffs/);
+    await page.reload();
+    await expect(filter).toHaveValue("playoffs");
+    await expect(page.getByText("Super Bowl", { exact: true }).filter({ visible: true })).toBeVisible();
+    await expect(spread).toContainText("0.0% win rate");
+    await expect(page.locator("[aria-labelledby='season-summary'] article").first()).toContainText("N/A");
+    await filter.selectOption("regular");
+    await expect(spread).toContainText("100.0% win rate");
+    await expect(page.getByText("Super Bowl", { exact: true })).toHaveCount(0);
+    await page.goBack();
+    await expect(filter).toHaveValue("playoffs");
+    await page.getByLabel("Season").selectOption("2023");
+    await expect(page.getByText("No graded playoff games for this selection.")).toBeVisible();
+    await expect(spread).toHaveCount(0);
+    await page.getByLabel("Season").selectOption("all");
+    await expect(spread).toContainText("0.0% win rate");
+    await filter.selectOption("all");
+    await expect(spread).toContainText("75.0% win rate");
+    await expect(page).not.toHaveURL(/phase=/);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  });
+
   test(`selecting a searched game focuses the visible details control at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 });
     await page.goto("/models/nfl");

@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field
 class PickResponse(BaseModel):
     season: int
     week: str
+    playoff_round: str | None = None
     home_team: str
     away_team: str
     home_score_pred: float
@@ -38,6 +39,7 @@ class CFBPickResponse(PickResponse):
 class GameResult(BaseModel):
     season: int
     week: str
+    playoff_round: str | None = None
     home_team: str
     away_team: str
     home_score: int

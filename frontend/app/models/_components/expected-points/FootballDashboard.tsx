@@ -304,7 +304,7 @@ export function FootballDashboard({ league, games, results = [] }: { league: Foo
     <main className="mx-auto w-full max-w-7xl px-4 py-5 pb-16 sm:px-6 sm:py-7 lg:px-8">
       <header className="flex flex-col gap-4 border-b border-[var(--border)] pb-5 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <p className="text-sm font-semibold text-[var(--accent)]">{games[0].season} · Week {games[0].week}</p>
+          <p className="text-sm font-semibold text-[var(--accent)]">{games[0].season} · {games[0].playoff_round ?? `Week ${games[0].week}`}</p>
           <h1 className="mt-1 text-3xl font-bold tracking-tight text-[var(--ink)] sm:text-4xl">{leagueName} predictions</h1>
           <p className="mt-2 max-w-2xl text-sm leading-6 text-[var(--muted)]">Every game includes the model&apos;s preferred spread and total. Locks are the highest-conviction opportunities that pass additional model checks.</p>
           {latestWrite ? <p className="mt-2 text-xs font-medium text-slate-500">Model updated {formatUpdatedAt(latestWrite, displayTimeZone)}</p> : null}
@@ -317,7 +317,7 @@ export function FootballDashboard({ league, games, results = [] }: { league: Foo
 
       <div className="mt-7 space-y-8">
         <section className="space-y-3" aria-labelledby="favorites-title">
-          <SectionHeading id="favorites-title" title="Favorites" description="Current-week matchups for your selected teams." action={<button type="button" onClick={() => setFavoritesOpen(true)} className="min-h-11 whitespace-nowrap text-sm font-semibold text-[var(--accent)]">Edit teams</button>} />
+          <SectionHeading id="favorites-title" title="Favorites" description="Games on this slate for your selected teams." action={<button type="button" onClick={() => setFavoritesOpen(true)} className="min-h-11 whitespace-nowrap text-sm font-semibold text-[var(--accent)]">Edit teams</button>} />
           {favoriteIds.length === 0 ? (
             <button type="button" onClick={() => setFavoritesOpen(true)} className="flex min-h-20 w-full items-center justify-between gap-3 rounded-lg border border-dashed border-[var(--lock-border)] bg-white p-3.5 text-left hover:bg-[var(--accent-soft)]">
               <span><strong className="block text-[var(--ink)]">No favorite teams selected</strong><span className="mt-1 block text-sm text-[var(--muted)]">Select teams to keep their weekly matchups here.</span></span><span className="shrink-0 text-sm font-semibold text-[var(--accent)]">Select teams</span>
@@ -329,7 +329,11 @@ export function FootballDashboard({ league, games, results = [] }: { league: Foo
 
         <section className="space-y-3" aria-labelledby="locks-title">
           <SectionHeading id="locks-title" title="Locks" description="Model-qualified spread and total picks, ordered by win probability." />
-          {locks.length === 0 ? <p className="rounded-lg border border-[var(--border)] bg-white p-3.5 text-sm text-[var(--muted)]">No locks are available for this slate.</p> : (
+          {locks.length === 0 ? (
+            <p className="rounded-lg border border-[var(--border)] bg-white p-3.5 text-sm text-[var(--muted)]">
+              {games[0].playoff_round ? "No picks met the playoff Lock criteria for this round." : "No locks are available for this slate."}
+            </p>
+          ) : (
             <div className="hide-scrollbar -mr-4 flex snap-x snap-mandatory gap-3 overflow-x-auto pb-2 pr-4 md:mr-0 md:grid md:grid-cols-2 md:overflow-visible md:pr-0 xl:grid-cols-4">{locks.map((lock) => <LockCard key={lock.id} lock={lock} result={resultsByGame.get(gameResultKey(lock.game))} league={league} timeZone={displayTimeZone} />)}</div>
           )}
         </section>

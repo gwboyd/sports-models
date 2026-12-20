@@ -172,6 +172,7 @@ class CFBExpectedPointsRecipe:
             ),
             total_lock_head=LockHeadConfig(family="symmetric_residual", parameters={"trust": 0.2}, locks_enabled=True),
             play_thresholds=PlayThresholds(
+                league=self.league,
                 max_spreads_plays=None,
                 max_total_plays=None,
                 min_spread_diff=0.0,

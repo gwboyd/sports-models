@@ -12,6 +12,11 @@ explanation of the model and its limitations.
   history. It disables caching, selects columns in Polars, and converts to pandas at the notebook boundary. It
   preserves float32 play-by-play fields, normalizes relocated team abbreviations, and maps player-stat fields to
   the names used by the feature code.
+- Regular and playoff forecasts use the same NFL training history. Verify `game_type` against the
+  [season's weeks](../../../../model_patterns/expected_points/playoffs.py). Wild Card (`WC`), Divisional
+  (`DIV`), Conference Championships (`CON`) and Super Bowl (`SB`) occupy weeks 19–22 since 2021 and 18–21
+  previously. Skip unresolved opponents. Playoff predictions need a spread and total. Keep `location` for
+  diagnostics and offline studies. Rest remains a score input.
 - During week one, the loader permits the current season’s play-by-play and player-stat releases to be
   unavailable. Missing historical seasons and later in-season failures are errors.
   [NFL validation](../data_validation.py) checks season coverage, unique keys, kickoff fields, and team plotting
@@ -44,11 +49,16 @@ training-only transformations and correlated features. See the
 [shared training and evaluation protocol](../../../../../docs/expected-points-backtesting.md#fidelity-limits) for
 score tuning, weekly holdout refits, probability calibration, and the availability cutoff.
 
-`NFLExpectedPointsRecipe` sets `minimum_weekly_locks=3`, `maximum_weekly_locks=3`, and
+In the regular season, `NFLExpectedPointsRecipe` sets `minimum_weekly_locks=3`, `maximum_weekly_locks=3`, and
 `extra_lock_min_probability=None`. The selector ranks spread and total together. Model readiness, quote support,
 and nonnegative execution edge determine eligibility. An underfilled slate can have fewer than three Locks. The
 minimum can select bets below break-even at −110. Started Locks keep their original version and consume weekly
 capacity.
+
+Playoff rounds have no minimum. Rank supported markets by expected units and require at least 52.5% resolved-win
+probability and positive expected units at −110. The combined cap stays at three. A round can have zero Locks.
+Run the [playoff evaluation](../../../../../docs/expected-points-backtesting.md#playoff-evaluation) alongside
+the standard comparison when evaluating this behavior.
 
 ## Notebook and charts
 

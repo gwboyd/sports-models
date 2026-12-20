@@ -12,6 +12,7 @@ import pandas as pd
 import polars as pl
 
 from src.sports.football.nfl.data_validation import validate_expected_points_inputs
+from src.model_patterns.expected_points.playoffs import confirmed_matchup, validate_nfl_week
 
 
 LOGGER = logging.getLogger(__name__)
@@ -28,7 +29,7 @@ PLAYER_STATS_REQUIRED_COLUMNS = (
     "passing_interceptions",
 )
 SCHEDULE_REQUIRED_COLUMNS = (
-    "game_id", "season", "week", "home_team", "away_team", "weekday",
+    "game_id", "season", "week", "game_type", "location", "home_team", "away_team", "weekday",
     "home_qb_id", "away_qb_id", "home_moneyline", "away_moneyline",
     "spread_line", "home_spread_odds", "away_spread_odds", "total_line",
     "over_odds", "roof", "away_rest", "home_rest", "stadium_id", "div_game",
@@ -49,6 +50,18 @@ class NFLExpectedPointsInputs:
     player_stats: pd.DataFrame
     schedules: pd.DataFrame
     teams: pd.DataFrame
+
+
+def select_scheduled_matchups(schedules: pd.DataFrame) -> pd.DataFrame:
+    """Keep the established regular slate and only confirmed playoff games."""
+    for row in schedules[["season", "week", "game_type"]].drop_duplicates().itertuples(index=False):
+        validate_nfl_week(int(row.season), int(row.week), row.game_type)
+    playoffs = schedules.loc[schedules["game_type"].ne("REG")]
+    unresolved = [
+        row.Index for row in playoffs.itertuples()
+        if not confirmed_matchup(row.home_team, row.away_team)
+    ]
+    return schedules.drop(index=unresolved)
 
 
 def load_expected_points_inputs(
@@ -87,6 +100,7 @@ def load_expected_points_inputs(
         "schedule",
         _select_required("schedule", nfl.load_schedules(schedule_years), SCHEDULE_REQUIRED_COLUMNS),
     )
+    schedules = select_scheduled_matchups(schedules)
     teams = _to_pandas("team", _select_required("team", nfl.load_teams(), TEAM_REQUIRED_COLUMNS))
 
     player_stats = player_stats.rename(

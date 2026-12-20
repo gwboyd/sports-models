@@ -209,6 +209,7 @@ class NFLExpectedPointsRecipe:
                 locks_enabled=True,
             ),
             play_thresholds=PlayThresholds(
+                league=self.league,
                 max_spreads_plays=None,
                 max_total_plays=None,
                 min_spread_diff=0.0,

@@ -201,6 +201,8 @@ export interface components {
             season: number;
             /** Week */
             week: string;
+            /** Playoff Round */
+            playoff_round?: string | null;
             /** Home Team */
             home_team: string;
             /** Away Team */
@@ -253,6 +255,8 @@ export interface components {
             season: number;
             /** Week */
             week: string;
+            /** Playoff Round */
+            playoff_round?: string | null;
             /** Home Team */
             home_team: string;
             /** Away Team */
@@ -406,6 +410,8 @@ export interface components {
             season: number;
             /** Week */
             week: string;
+            /** Playoff Round */
+            playoff_round?: string | null;
             /** Home Team */
             home_team: string;
             /** Away Team */

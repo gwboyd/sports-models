@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { summarizeResultHistory, summarizeResults } from "@/app/lib/results-data";
+import { summarizeResultHistory, summarizeResults, summarizeWeeks } from "@/app/lib/results-data";
 import type { GameResult } from "@/app/types/types";
 
 function game(overrides: Partial<GameResult>): GameResult {
@@ -35,6 +35,19 @@ describe("results aggregation", () => {
     expect(history.seasons[0].summary.spread.winPct).toBe(50);
     expect(history.seasons[0].weeks[0].summary.spread.winPct).toBeNull();
     expect(history.allTime.spread).toMatchObject({ wins: 2, losses: 1, pushes: 1 });
+  });
+
+  it("weights playoff records by decided picks, including pushes and rounds with no locks", () => {
+    const playoffs = [
+      game({ week: "19", playoff_round: "Wild Card", spread_win: 1 }),
+      game({ week: "19", playoff_round: "Wild Card", spread_win: 1 }),
+      game({ week: "19", playoff_round: "Wild Card", spread_win: null }),
+      game({ week: "22", playoff_round: "Super Bowl", spread_win: 0, spread_lock: 0 }),
+    ];
+    const weeks = summarizeResultHistory([...games, ...playoffs]).seasons[0].weeks;
+    expect(weeks.map((row) => row.playoffRound)).toEqual(["Super Bowl", "Wild Card", null, null]);
+    expect(summarizeWeeks(weeks.filter((row) => row.playoffRound))).toEqual(summarizeResults(playoffs));
+    expect(summarizeWeeks([])).toEqual(summarizeResults([]));
   });
 
   it("distinguishes an undefined win rate from a losing record", () => {

@@ -7,6 +7,8 @@ from dataclasses import dataclass
 import numpy as np
 import pandas as pd
 
+from .playoffs import playoff_round
+
 
 @dataclass(frozen=True)
 class LockPolicy:
@@ -146,8 +148,6 @@ def select_weekly_locks(
         & output["expected_units"].gt(0.0)
         & output.get("probability_eligible", pd.Series(True, index=output.index)).fillna(False)
     )
-    eligible = supported if policy.min_locks_per_week else qualified
-    output.loc[eligible, "lock_reason"] = "eligible"
     preserved_keys: set[tuple[int, object, str, str]] = set()
     if preserved is not None and not preserved.empty:
         preserved_keys = {
@@ -161,6 +161,13 @@ def select_weekly_locks(
     ]
     for (_season, _week), indices in output.groupby(["season", "week"], sort=False).groups.items():
         group = output.loc[indices]
+        # A minimum is a regular-season rule. Evaluate each period here so
+        # replay, the health tail, live picks and refreshes agree on small slates.
+        minimum = policy.min_locks_per_week
+        if "league" in group and playoff_round(group["league"].iloc[0], int(_season), int(_week)):
+            minimum = 0
+        eligible = supported if minimum else qualified
+        output.loc[group.index[eligible.loc[group.index]], "lock_reason"] = "eligible"
         frozen = group.loc[group["_preserved"]]
         output.loc[frozen.index, ["lock", "lock_reason"]] = [1, "preserved"]
         # Reserved selections can be absent from a refreshed decision slate.
@@ -191,7 +198,7 @@ def select_weekly_locks(
             candidates[f"_rank_{column}"] = candidates[column].round(decimals)
         probability_order = ["_rank_resolved_win_probability", "_rank_expected_units"]
         candidates = candidates.sort_values(
-            (probability_order if policy.min_locks_per_week else probability_order[::-1])
+            (probability_order if minimum else probability_order[::-1])
             + ["_rank_edge", "kickoff", "game_id", "_market_order"],
             ascending=[False, False, False, True, True, True],
             kind="stable",
@@ -205,7 +212,7 @@ def select_weekly_locks(
         for index, candidate in candidates.iterrows():
             if hard_capacity is not None and len(selected) >= hard_capacity:
                 break
-            fills_minimum = reserved_count + len(selected) < policy.min_locks_per_week
+            fills_minimum = reserved_count + len(selected) < minimum
             if not fills_minimum and not qualified.loc[index]:
                 continue
             market = candidate["market"]

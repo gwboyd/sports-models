@@ -1,6 +1,6 @@
 # CFB expected points
 
-The CFB notebook predicts team scores for eligible regular-season games, selects a spread and total against
+The CFB notebook predicts team scores for eligible regular-season and College Football Playoff games, selects a spread and total against
 consensus sportsbook lines, and grades the picks at the chosen execution lines. For the reader-facing explanation,
 see the [public methodology](../../../../../frontend/content/cfb-how-it-works.md).
 
@@ -10,6 +10,20 @@ The [CFBD client](cfbd_client.py) uses authenticated REST requests with the root
 combines CFBD games, betting lines and advanced statistics with the [starter-pack archive](../starter_pack_data/).
 [Source selection](historical_sources.py) checks requested years against the unfiltered archive. Missing years and
 every year from 2024 onward use CFBD. Preserve archive-only and API-only operation.
+
+### Playoff coverage
+
+Normal weeks request regular-season data and use regular-season history only. In a playoff run, set
+`current_year` to the football season and `current_week` to 19 (first round), 20 (quarterfinals), 21 (semifinals)
+or 22 (national championship). Before the 2024 season only 21 and 22 apply. CFBD may restart its own week
+numbers or put the whole bracket in week one. The [game filter](playoffs.py) requires a postseason game,
+an explicit CFP stage in the notes and two named FBS teams. A bowl name on its own never qualifies.
+
+Playoff runs request both season types. The archive and feed pass through the same filter before Elo or
+efficiency history, including warmup. Admitted game IDs supply the round for lines, PPA and advanced stats.
+The score model pools eligible regular-season and prior CFP games. Training and feature snapshots retain the
+eight-hour availability rule. For testing, use the [separate playoff evaluation](../../../../../docs/expected-points-backtesting.md#playoff-evaluation)
+alongside the regular-season comparison.
 
 [History configuration](history.py) separates score-training seasons from the earlier team efficiency history.
 
@@ -62,11 +76,14 @@ normalizes provider aliases and makes the choice independent of CFBD response or
 3. Use the execution line for the signed edge, confidence, persistence, display, and grade. A single-provider
    market stays visible and trainable. Becoming a Lock requires two corroborating providers, a ready head, and
    nonnegative execution edge. Actual scoring ties at the line are pushes.
-4. The shared selector targets three combined spread/total Locks and permits extras at resolved win probability
+4. In the regular season, the shared selector targets three combined spread/total Locks and permits extras at resolved win probability
    ≥0.57 up to ten total. These settings live in `CFBExpectedPointsRecipe.minimum_weekly_locks`,
    `maximum_weekly_locks`, and `extra_lock_min_probability`. A sparse slate can fall below three. The minimum can
    select negative expected value at −110. Previously started Locks retain their original version and consume
    capacity.
+5. CFP rounds have no minimum. Rank eligible bets by expected units. Each needs at least 52.5% resolved-win
+   probability and positive expected units at −110. Corroboration and readiness still apply. After three,
+   extras still require 57% and the combined cap stays at ten.
 
 The [training protocol](../../../../../docs/expected-points-backtesting.md#fidelity-limits) explains direct ridge
 scores, weekly holdout forecasts, residual probabilities, and the health tail. Optional opening-line, movement,
