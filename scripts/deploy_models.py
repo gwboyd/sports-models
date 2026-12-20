@@ -37,6 +37,7 @@ from src.utils.db.sports_models_db import (
     initialize_model_release_source,
     insert_model_releases,
     verify_manual_update_schema,
+    training_owner,
 )
 
 
@@ -612,6 +613,9 @@ def verify_aws_deployment(
             "SCHEDULE_GROUP_NAME": TRAINING_SCHEDULE_GROUP_NAME,
         },
     }
+    training_state = _aws_training_state(serialized_choices)
+    for expected in expected_configurations.values():
+        expected["AWS_TRAINING_STATE"] = training_state
     last_problem = "AWS Lambda configuration was not available"
     for delay in delays:
         if delay:
@@ -680,6 +684,13 @@ def verify_aws_deployment(
     )
 
 
+def _aws_training_state(serialized_choices: list[dict]) -> str:
+    state = "ENABLED" if training_owner() == "aws" else "DISABLED"
+    if state == "DISABLED" and any(item["action"] != "keep" for item in serialized_choices):
+        raise RuntimeError("Deploy the new recipes with make studio-deploy before updating the API")
+    return state
+
+
 def _sam_deploy(
     source_git_sha: str,
     serialized_choices: list[dict],
@@ -707,6 +718,8 @@ def _sam_deploy(
     subprocess.run(["sam", "build"], cwd=ROOT, check=True)
     _ensure_deployment_source(source_git_sha)
     _verify_deployment_registry(source_git_sha, serialized_choices)
+    state = _aws_training_state(serialized_choices)
+    parameters.append(f"AwsTrainingState={state}")
     subprocess.run(
         [
             "sam", "deploy", "--stack-name", "sports-models-v2", "--region", AWS_REGION,
@@ -761,8 +774,10 @@ def _main() -> int:
         # verification timestamp, even if some/all registry writes succeeded.
         serialized_choices = saved_choices
         print("Resuming the existing deployment plan for this commit.")
+    state = _aws_training_state(serialized_choices)
     review_source_changes(choices, releases, input_fn=input)
     _print_plan(choices, source_git_sha)
+    print(f"AWS football scheduling and training: {state}")
     confirmation = input("\nProceed with SAM build and deployment? [y/N]: ").strip().lower()
     if confirmation not in {"y", "yes"}:
         print("Deployment cancelled; no files or database rows changed.")

@@ -1,0 +1,9 @@
+{
+  "id": "service-sports-models",
+  "name": "Sports Models",
+  "description": "Local football planner, training and result grading. Check status.html for individual outcomes.",
+  "target": "system/local.wills-studio-sports-models",
+  "account": "studiosandbox",
+  "run_mode": "scheduled",
+  "max_gap_seconds": 1200
+}

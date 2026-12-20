@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import os
+from dataclasses import dataclass, field
 from collections.abc import Iterable
 from datetime import datetime, timedelta, timezone
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from src.model_patterns.expected_points.types import ExpectedPointsLeague
 from src.model_patterns.expected_points.versioning import (
@@ -833,6 +835,92 @@ def _complete_scheduled_model_update(
         raise RuntimeError(f"Scheduled plan is not claimable for completion: {run_key}")
 
 
+def training_owner() -> str:
+    with get_connection() as conn, conn.cursor() as cur:
+        cur.execute(f"select owner from {SCHEMA}.football_training_owner where singleton")
+        return cur.fetchone()["owner"]
+
+
+def select_studio_release(source_git_sha: str) -> None:
+    """Called by the release operator, never by the training role."""
+    with get_connection() as conn, conn.cursor() as cur:
+        cur.execute(
+            f"update {SCHEMA}.football_training_owner set studio_sha = %s "
+            "where singleton and owner = 'studio'", (source_git_sha,),
+        )
+        if cur.rowcount != 1:
+            raise PermissionError("Studio has not been selected as the training owner")
+
+
+@dataclass(frozen=True)
+class StudioPublication:
+    run_key: str
+    database_url: str = field(repr=False)
+
+
+def studio_receipt(league: ExpectedPointsLeague, publication: StudioPublication) -> dict | None:
+    """Recover an interrupted local tick before downloading feeds or fitting again."""
+    with get_connection(database_url=publication.database_url) as conn, conn.cursor() as cur:
+        cur.execute(
+            f"select u.picks_num, u.write_time, u.model_version, u.source_git_sha "
+            f"from {SCHEMA}.studio_publications p join {_table(league, 'pick_updates')} u "
+            "on p.update_id = u.id where p.run_key = %s and p.league = %s",
+            (publication.run_key, league.value),
+        )
+        return cur.fetchone()
+
+
+def _check_studio_batch(
+    cur, league, picks: list[dict], update: dict, publication: StudioPublication,
+) -> tuple[datetime | None, list[dict]]:
+    """Serialize retries and reject stale deployments and games at publication time."""
+    cur.execute(f"select owner, studio_sha from {SCHEMA}.football_training_owner where singleton for update")
+    control = cur.fetchone()
+    if (not control or control["owner"] != "studio" or not control["studio_sha"]
+            or control["studio_sha"] != update["source_git_sha"]):
+        raise PermissionError("Studio release is not active")
+    cur.execute(f"select write_time from {SCHEMA}.studio_publications where run_key = %s",
+                (publication.run_key,))
+    receipt = cur.fetchone()
+    if receipt:
+        return receipt["write_time"], []
+    cur.execute(f"select version from {SCHEMA}.model_releases where model_key = %s "
+                "order by major_version desc, minor_version desc limit 1", (model_key(league).value,))
+    if cur.fetchone()["version"] != update["model_version"]:
+        raise PermissionError("Studio recipe has been superseded")
+    if not picks:
+        return None, []
+
+    # Tracking restores a locked pick's original kickoff when a feed postpones
+    # the game. Only the row locked here can establish that it really is unchanged.
+    columns = [column for column in _pick_columns(league) if column != "write_time"]
+    cur.execute(f"select {', '.join(columns)} from {_table(league, 'picks')} "
+                "where year_week = %s and game_id = any(%s) for update",
+                (update["year_week"], [str(p["game_id"]) for p in picks]))
+    saved = {row["game_id"]: row for row in cur.fetchall()}
+    cur.execute("select clock_timestamp() as now")
+    now = cur.fetchone()["now"]
+    eastern = ZoneInfo("America/New_York")
+
+    def started(row: dict) -> bool:
+        return datetime.strptime(row["date_time"], "%Y-%m-%d-%H:%M").replace(tzinfo=eastern) <= now
+
+    writable = []
+    for pick in picks:
+        if pick["year_week"] != update["year_week"]:
+            raise ValueError("Unexpected pick slate")
+        previous = saved.get(str(pick["game_id"]))
+        if started(pick) or (previous is not None and started(previous)):
+            if previous is not None and all(pick[c] == previous[c] for c in columns):
+                # Keep the original write time and exclude this row from release activation.
+                continue
+            raise ValueError("A game started before publication. Rebuild the slate.")
+        if pick["model_version"] != update["model_version"]:
+            raise ValueError("Unexpected model version for an upcoming game")
+        writable.append(pick)
+    return None, writable
+
+
 def write_expected_points_run(
     league: ExpectedPointsLeague | str,
     picks: Iterable[dict[str, Any]],
@@ -841,8 +929,14 @@ def write_expected_points_run(
     *,
     write_authorized: bool = False,
     run_key: str | None = None,
+    studio: StudioPublication | None = None,
 ) -> datetime:
-    if not is_aws_lambda_runtime() and not write_authorized:
+    if studio is not None:
+        prefix = f"studio:{_coerce_league(league).value}:{update['season']}:{update['week']}:"
+        if (not studio.database_url or not studio.run_key.startswith(prefix) or is_aws_lambda_runtime()
+                or run_key or os.getenv("EXPECTED_POINTS_RUN_KEY") or write_authorized):
+            raise PermissionError("Invalid Studio publication context")
+    elif not is_aws_lambda_runtime() and not write_authorized:
         raise PermissionError(
             "Non-AWS expected-points writes require explicit authorization"
         )
@@ -863,7 +957,17 @@ def write_expected_points_run(
     update_record["model_version"] = expected_model_version
     update_record["source_git_sha"] = update.get("source_git_sha") or "unknown"
 
-    with get_connection() as conn, conn.cursor() as cur:
+    connection = get_connection(database_url=studio.database_url) if studio else get_connection()
+    with connection as conn, conn.cursor() as cur:
+        if studio:
+            receipt, pick_records = _check_studio_batch(cur, league, pick_records, update_record, studio)
+            if receipt is not None:
+                return receipt
+        elif is_aws_lambda_runtime():
+            cur.execute(f"select singleton from {SCHEMA}.football_training_owner "
+                        "where singleton and owner = 'aws' for share")
+            if cur.fetchone() is None:
+                raise PermissionError("AWS training is retired")
         release_key = model_key(league).value
         referenced_versions = {
             expected_model_version,
@@ -886,7 +990,11 @@ def write_expected_points_run(
         _upsert_picks(cur, league, pick_records)
         _upsert_results(cur, league, result_records)
         # Retained started picks can all belong to an earlier release.
-        if is_aws_lambda_runtime() and any(
+        if studio:
+            cur.execute(f"insert into {SCHEMA}.studio_publications (run_key, league, update_id, write_time) "
+                        "values (%s, %s, %s, %s)",
+                        (studio.run_key, _coerce_league(league).value, update_id, persisted_time))
+        if (studio or is_aws_lambda_runtime()) and any(
             record["model_version"] == expected_model_version for record in pick_records
         ):
             cur.execute(

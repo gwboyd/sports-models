@@ -113,7 +113,7 @@ isolates extra training games while preserving existing features. Record a selec
 [release draft](UNRELEASED.md), update the public methodology, and follow the
 [release procedure](../../../../../docs/operations.md#model-releases).
 
-The deployed trainer publishes picks and grades saved games. See
+The selected trainer publishes picks and grades saved games. The [Studio worker](../../../../../docs/studio-training.md) exports a read-only batch including conferences and quote diagnostics before publication. See
 [automatic scheduling](../../../../../docs/operations.md#automatic-scheduling) and
 [on-demand updates](../../../../../docs/operations.md#on-demand-updates) for refresh windows, job status, retries
 and recovery.

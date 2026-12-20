@@ -10,6 +10,11 @@ from scripts.deploy_models import MODEL_SPECS, build_preparation_choices
 from src.model_patterns.expected_points.versioning import ModelKey, ModelVersion, parse_release_markdown
 
 
+@pytest.fixture(autouse=True)
+def training_owner(monkeypatch):
+    monkeypatch.setattr(deploy_models, "training_owner", lambda: "aws")
+
+
 def draft():
     return parse_release_markdown(
         "# Draft release\n\n## Public Summary\nSummary\n\n## Changes\n- Change\n"
@@ -115,6 +120,7 @@ def test_aws_verification_accepts_active_lambda_with_exact_metadata(monkeypatch)
             "Variables": {
                 "NFL_EXPECTED_POINTS_VERSION": "1.3",
                 "CFB_EXPECTED_POINTS_VERSION": "1.2",
+                "AWS_TRAINING_STATE": "ENABLED",
                 "SOURCE_GIT_SHA": "abc123",
                 "UNRELATED_SECRET": "not inspected",
             }
@@ -125,6 +131,7 @@ def test_aws_verification_accepts_active_lambda_with_exact_metadata(monkeypatch)
         "LastUpdateStatus": "Successful",
         "Environment": {
             "Variables": {
+                "AWS_TRAINING_STATE": "ENABLED",
                 "SOURCE_GIT_SHA": "abc123",
                 "TRAINING_FUNCTION_ARN": "arn:aws:lambda:us-east-1:123:function:sports-models-training-v2",
                 "SCHEDULE_GROUP_NAME": "sports-models-training-updates-v2",
@@ -169,6 +176,7 @@ def test_aws_verification_retries_a_stale_configuration(monkeypatch):
                     "Variables": {
                         "NFL_EXPECTED_POINTS_VERSION": "1.3",
                         "CFB_EXPECTED_POINTS_VERSION": "1.2",
+                        "AWS_TRAINING_STATE": "ENABLED",
                         "SOURCE_GIT_SHA": "abc123",
                     }
                 },
@@ -180,6 +188,7 @@ def test_aws_verification_retries_a_stale_configuration(monkeypatch):
         "LastUpdateStatus": "Successful",
         "Environment": {
             "Variables": {
+                "AWS_TRAINING_STATE": "ENABLED",
                 "SOURCE_GIT_SHA": "abc123",
                 "TRAINING_FUNCTION_ARN": "arn:aws:lambda:us-east-1:123:function:sports-models-training-v2",
                 "SCHEDULE_GROUP_NAME": "sports-models-training-updates-v2",
@@ -623,6 +632,7 @@ def test_sam_receives_both_confirmed_versions_and_source(monkeypatch):
     assert 'CfbExpectedPointsVersion=1.2' in parameters
     assert 'SourceGitSha=planned-sha' in parameters
     assert 'SupabaseDbUrl=test-placeholder' in parameters
+    assert 'AwsTrainingState=ENABLED' in parameters
 
 
 def test_new_notes_after_preparation_block_deploy_and_amend_unpublished_version(release_workspace):
@@ -840,3 +850,65 @@ def test_retry_cannot_replace_a_release_registered_from_another_commit(release_w
     with pytest.raises(RuntimeError, match='registered from different source'):
         deploy_models._main()
     assert deploy_models.RECOVERY_PATH.read_bytes() == original
+
+
+def test_studio_deploy_recovery_preserves_canonical_release_and_selection(release_workspace, monkeypatch, tmp_path):
+    from scripts import deploy_studio
+
+    specs, rows = release_workspace
+    home = tmp_path / "worker"
+    sha = "b" * 40
+    calls = []
+    monkeypatch.setattr(deploy_models, "_ensure_clean_tree", lambda: None)
+    monkeypatch.setattr(deploy_models, "_git", lambda *_: sha)
+    monkeypatch.setattr(deploy_studio, "training_owner", lambda: "studio")
+    monkeypatch.setattr(deploy_studio, "stage", lambda path, sha: path.mkdir(parents=True))
+    monkeypatch.setattr(deploy_studio, "check_checkout", lambda path, sha: None)
+    monkeypatch.setattr(deploy_models, "get_model_release", lambda key, version: rows[ModelKey(key)])
+    monkeypatch.setattr(deploy_models, "register_releases", lambda *args: calls.append(args))
+    monkeypatch.setattr("builtins.input", lambda _: "yes")
+    def interrupt(_):
+        raise ConnectionError()
+
+    monkeypatch.setattr(deploy_studio, "select_studio_release", interrupt)
+    with pytest.raises(ConnectionError):
+        deploy_studio.deploy(home, shadow=False)
+    assert (home / "deployment.json").exists()
+    assert not (home / "current").exists()
+    monkeypatch.setattr(deploy_studio, "select_studio_release", lambda actual: calls.append(actual))
+    monkeypatch.setattr(deploy_studio, "stage", lambda path, sha: None)
+    monkeypatch.setattr(deploy_models, "RECOVERY_PATH", tmp_path / ".aws-sam/model-release-plan.json")
+    deploy_studio.deploy(home, shadow=False)
+    assert not (home / "deployment.json").exists()
+    assert (home / "current").resolve().name == sha
+    assert json.loads((home / "selected.json").read_text())["mode"] == "publish"
+    assert calls[0] == calls[1] and calls[2] == sha
+    assert all(rows[spec.key]["source_git_sha"] == "original-sha" for spec in specs)
+
+
+def test_aws_deploy_after_cutover_keeps_training_disabled(monkeypatch):
+    monkeypatch.setattr(deploy_models, "training_owner", lambda: "studio")
+    assert deploy_models._aws_training_state([{"action": "keep"}]) == "DISABLED"
+    with pytest.raises(RuntimeError, match="studio-deploy"):
+        deploy_models._aws_training_state([{"action": "minor"}])
+
+
+@pytest.mark.parametrize("owners", [("studio",), ("aws", "studio")])
+def test_studio_shadow_cannot_replace_live_worker(release_workspace, monkeypatch, tmp_path, owners):
+    from scripts import deploy_studio
+
+    monkeypatch.setattr(deploy_models, "_ensure_clean_tree", lambda: None)
+    monkeypatch.setattr(deploy_models, "_git", lambda *_: "b" * 40)
+    readings = iter(owners)
+    monkeypatch.setattr(deploy_studio, "training_owner", lambda: next(readings))
+    monkeypatch.setattr(deploy_studio, "stage", lambda *a: None)
+    monkeypatch.setattr(deploy_studio, "check_checkout", lambda *a: None)
+    monkeypatch.setattr(deploy_models, "verify_registered_releases", lambda *a: None)
+    monkeypatch.setattr("builtins.input", lambda _: "yes")
+    home = tmp_path / "worker"
+    home.mkdir()
+    (home / "current").symlink_to(tmp_path / "live")
+    with pytest.raises(PermissionError, match="shadow"):
+        deploy_studio.deploy(home, shadow=True)
+    assert (home / "current").resolve() == tmp_path / "live"
+    assert not (home / "selected.json").exists()

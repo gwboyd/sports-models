@@ -25,6 +25,20 @@ def grade_saved_picks(
 ) -> dict:
     if not is_aws_lambda_runtime():
         raise PermissionError("Scheduled grading requires the deployed AWS trainer")
+    batch = prepare_grading_batch(
+        league, season=season, week=week, now=now, client_name="aws-scheduler-grading",
+        model_version=os.getenv(f"{league.value.upper()}_EXPECTED_POINTS_VERSION"),
+        source_git_sha=os.getenv("SOURCE_GIT_SHA"),
+    )
+    write_expected_points_run(league, [], batch["update"], batch["results"], run_key=run_key)
+    return {"database_updated": True, "graded_games": len(batch["results"])}
+
+
+def prepare_grading_batch(
+    league: ExpectedPointsLeague, *, season: int, week: int, now: datetime | None,
+    client_name: str, model_version: str | None, source_git_sha: str | None,
+) -> dict:
+    """Calculate grades without granting permission to publish them."""
     started = monotonic()
     now = now or datetime.now(timezone.utc)
     picks = pd.DataFrame(get_expected_points_picks(league, season=season, week=week))
@@ -50,10 +64,9 @@ def grade_saved_picks(
     )
     update = build_update_record(
         tracking, year_week=str(picks.iloc[0]["year_week"]), week=week, season=season,
-        environment=os.getenv("ENVIRONMENT", "AWS"), client_name="aws-scheduler-grading",
-        runtime=monotonic() - started, model_version=os.getenv(f"{league.value.upper()}_EXPECTED_POINTS_VERSION"),
-        source_git_sha=os.getenv("SOURCE_GIT_SHA"), write_time=now,
+        environment=os.getenv("ENVIRONMENT", "AWS"), client_name=client_name,
+        runtime=monotonic() - started, model_version=model_version,
+        source_git_sha=source_git_sha, write_time=now,
     )
-    write_expected_points_run(league, [], update, build_result_records(results, metadata_columns=metadata)
-                              if not results.empty else [], run_key=run_key)
-    return {"database_updated": True, "graded_games": len(results)}
+    records = build_result_records(results, metadata_columns=metadata) if not results.empty else []
+    return {"picks": [], "update": update, "results": records}

@@ -23,7 +23,11 @@ def execute_expected_points_notebook(
     model_version: str | None = None,
     source_git_sha: str | None = None,
     run_key: str | None = None,
+    export_batch: bool = False,
 ) -> dict:
+    if export_batch and (allow_non_aws_write or os.getenv("AWS_LAMBDA_FUNCTION_NAME") or run_key):
+        raise PermissionError("Batch export requires a read-only local notebook")
+    chart_error = None
     run_id = uuid4().hex
     output_path = Path(f"/tmp/expected_points_{run_id}.ipynb")
     result_path = Path(f"/tmp/expected_points_{run_id}.json")
@@ -52,15 +56,21 @@ def execute_expected_points_notebook(
                     "client_name": client_name,
                     "allow_non_aws_write": allow_non_aws_write,
                     "result_path": str(result_path),
+                    **({"export_batch": True} if export_batch else {}),
                     **({"model_version": model_version} if model_version else {}),
                     **({"source_git_sha": source_git_sha} if source_git_sha else {}),
                 },
+                **({"kernel_name": "sports-models-studio", "execution_timeout": 1800} if export_batch else {}),
                 start_new_kernel=True,
                 raise_on_error=True,
             )
         except PapermillExecutionError as exc:
             expected_stop = exc.ename == "SystemExit" and str(exc.evalue) in {"", "0"} and result_path.exists()
-            if not expected_stop:
+            # Only marked post-export cells are expendable. A training or tracking
+            # error must still fail the job, even if it left a partial result.
+            if export_batch and result_path.is_file() and exc.source.startswith("# Optional Studio chart\n"):
+                chart_error = exc.ename
+            elif not expected_stop:
                 raise
         if not result_path.exists():
             raise FileNotFoundError(f"Notebook result file was not created: {result_path}")
@@ -71,6 +81,10 @@ def execute_expected_points_notebook(
         missing = sorted(required - output_data.keys())
         if missing:
             raise ValueError(f"Notebook result payload is missing fields: {', '.join(missing)}")
+        if chart_error:
+            if not output_data.get("batch") or output_data["database_updated"] is not False:
+                raise ValueError("Chart failure without a completed read-only export")
+            output_data["chart_error"] = chart_error
         return output_data
     finally:
         for path in (result_path, output_path):

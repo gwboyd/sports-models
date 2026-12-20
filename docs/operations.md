@@ -8,14 +8,17 @@ The backend connects to pooled Postgres using `SUPABASE_DB_URL` and `SUPABASE_SC
 
 Use the [transactional setup SQL](../db/sql/001_create_sports_models_schema.sql) to initialize a fresh database. Supabase supplies the roles named in its privilege revocations. On a fresh, disposable vanilla Postgres instance, first create the missing roles with `CREATE ROLE anon NOLOGIN` and `CREATE ROLE authenticated NOLOGIN`. The script creates the `sports_models` schema. For an existing environment, review the differences and apply only the required statements while model updates are idle. Preserve legacy defaults, pick attribution, and existing history. Confirm schema compatibility before deploying code that uses new fields.
 
+For Studio, also review the [worker role setup and read checks](studio-training.md#database-access-before-shadow-testing) before shadow testing.
+
 | Records | Operational meaning |
 | --- | --- |
 | League-specific picks, results, pick updates and latest views | A saved pick and its result share `(year_week, game_id)`. Refreshes retain started picks, their original version and write time. The database writer commits picks, grades, audit history and the scheduled completion link in one transaction. |
 | `model_releases` | Immutable recipe identity per league and version. Deployment and first publication are distinct. Only publishing a pick from that release sets `first_pick_at`. |
+| `football_training_owner`, `studio_publications` | Host ownership, selected Studio revision and commit receipts. The worker leaves unchanged started picks out of the write batch. |
 | `schedule_coordinator_state`, `scheduled_model_updates` | Next feed check, planned windows, delivery attempts, completion and update-history link. Use `model_key` with `update_id` to find the model-specific history row. |
 | `nba_first_basket_picks` | A batch upload replaces all picks for its supplied dates atomically. Invalid dates, duplicate player/date pairs and non-finite numbers return 422. Reads retain historical dates. |
 
-Only the deployed training Lambda writes expected-points picks and results automatically. The coordinator writes plans and scheduling state. Local HTTP/SAM update requests return 403. Interactive notebooks default to read-only. An intentional local write requires `allow_non_aws_write=True` and the exact interactive `WRITE <LEAGUE> <VERSION>` confirmation. `client_name` records attribution.
+The deployed training Lambda owns automatic writes through the shadow trial. The [Studio rollout guide](studio-training.md) covers the required additive SQL, local schedule, release commands, cutover and recovery. After handoff only the selected Studio release publishes automatically. The AWS instructions below describe operation while AWS owns training. The coordinator writes plans and scheduling state. Local HTTP/SAM update requests return 403. Interactive notebooks default to read-only. An intentional local write requires `allow_non_aws_write=True` and the exact interactive `WRITE <LEAGUE> <VERSION>` confirmation. `client_name` records attribution.
 
 Picks and result games include a nullable `playoff_round` derived from league, season and stored week. Keep the original football season for January and February kickoffs. The [round mapping](../src/model_patterns/expected_points/playoffs.py) uses NFL weeks 19–22 since 2021 (18–21 earlier) and stable CFP keys 19–22 for first round through title. Only 21 and 22 exist for the four-team CFP. The API and database keep existing game IDs, year-week keys and numeric week filters.
 
@@ -44,7 +47,7 @@ Admin job-status reads cover automatic and manual runs. They expose attempts, re
 
 ## Automatic scheduling
 
-EventBridge wakes the coordinator at 4:45 a.m. and noon Eastern. Per-league database state determines when it should fetch schedules. For each active slate it schedules a 5 a.m. daily refresh and one refresh an hour before the first kickoff in each populated window on each game date: before 2 p.m., 2 p.m. through 6:59 p.m., and 7 p.m. onward, Eastern time. The named one-time schedules are reconciled when kickoffs move. The coordinator schedules training through a dedicated IAM role.
+While AWS owns training, EventBridge wakes the coordinator at 4:45 a.m. and noon Eastern. Per-league database state determines when it should fetch schedules. For each active slate it schedules a 5 a.m. daily refresh and one refresh an hour before the first kickoff in each populated window on each game date: before 2 p.m., 2 p.m. through 6:59 p.m., and 7 p.m. onward, Eastern time. The named one-time schedules are reconciled when kickoffs move. The coordinator schedules training through a dedicated IAM role.
 
 The currently published week advances once its applicable games finish and 5 a.m. Eastern on the following date has passed. Training selection moves forward from the published slate, including when a postponed game has an earlier week label. A published new-season slate outside the four-day active horizon receives weekly offseason training. With no future games, the coordinator backs off to weekly feed checks unless a started pick on the published slate or a final score for an older ungraded pick requires another check. An unfinished older game remains eligible for routine feed checks.
 
@@ -86,4 +89,4 @@ An ignored `.aws-sam/model-release-plan.json` retains the confirmed notes, hashe
 - **Build or deployment failed.** Inspect AWS and the registry. Fix the external cause and rerun `make sam-deploy` on the same clean commit. Resolve the old plan before deploying different source.
 - **Deployment succeeded, verification or registration failed.** Run `make sam-register-releases`. It validates and rechecks the saved plan and AWS configuration before completing registration without rebuilding.
 - **Recovery plan damaged.** Restore the original plan and verify actual AWS/registry state. Removing a plan to bypass validation loses the snapshot needed to register the intended release.
-- **After deployment.** Check `/health`, verify read endpoints, then verify an authorized keyed refresh, replay and status against its stored picks, grades and linked history.
+- **After deployment.** Check `/health`, verify read endpoints, then verify an authorized keyed refresh on the selected host against its stored picks, grades and linked history. When Studio owns training, confirm that AWS schedules remain disabled and new HTTP refreshes return 403.

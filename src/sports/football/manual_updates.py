@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 import hashlib
 import logging
+import os
 from typing import Any
 from uuid import uuid4
 
@@ -79,6 +80,10 @@ def submit_manual_update(
     digest = hashlib.sha256((idempotency_key or uuid4().hex).encode()).hexdigest()
     run_key = f"api:{league.value}:{digest}"
     row = get_model_update_job(run_key)
+    if os.getenv("AWS_TRAINING_STATE") == "DISABLED":
+        if row is not None:
+            return job_status(row)
+        raise PermissionError("AWS training is retired. Run the current-slate refresh on Studio.")
     if row is None:
         # Validate infrastructure configuration before creating a database plan.
         scheduler_configuration()

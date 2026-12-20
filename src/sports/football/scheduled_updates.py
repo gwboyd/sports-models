@@ -41,6 +41,8 @@ def run_scheduled_expected_points_update(
     if not run_key.startswith(("aws-scheduler:", "api:")):
         raise ValueError("Scheduled run_key must start with 'aws-scheduler:' or 'api:'")
 
+    if os.getenv("AWS_TRAINING_STATE") == "DISABLED":
+        return {"status": "skipped", "reason": "AWS training retired", "run_key": run_key}
     manages_registered_plan = is_aws_lambda_runtime()
     client_name = SCHEDULED_CLIENT_NAME
     manual = run_key.startswith("api:")

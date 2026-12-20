@@ -30,12 +30,12 @@ def get_schema() -> str:
 
 
 @contextmanager
-def get_connection():
+def get_connection(*, database_url: str | None = None):
     conn = None
     for attempt in range(CONNECTION_ATTEMPTS):
         try:
             conn = psycopg.connect(
-                get_db_url(),
+                database_url or get_db_url(),
                 row_factory=dict_row,
                 options=f"-c search_path={get_schema()},public",
                 prepare_threshold=None,
