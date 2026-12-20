@@ -27,6 +27,7 @@ class PlayThresholds:
     hard_max_combined_plays: int | None = None
     american_odds: int = -110
     min_combined_plays: int = 0
+    league: ExpectedPointsLeague | None = None
 
 
 @dataclass(frozen=True)

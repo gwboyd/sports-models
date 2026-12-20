@@ -167,3 +167,26 @@ def test_results_filters_are_validated_and_passed_to_database(monkeypatch):
     assert calls == [(ExpectedPointsLeague.CFB, {"latest": True, "season": 2026, "week": 1})]
     assert client.get("/cfb-pick-results?week=0").status_code == 422
     assert client.get("/cfb-pick-results?season=not-a-year").status_code == 422
+
+
+@pytest.mark.parametrize("league,week,expected", [
+    (ExpectedPointsLeague.CFB, "15", None),
+    (ExpectedPointsLeague.CFB, "21", "CFP Semifinals"),
+    (ExpectedPointsLeague.NFL, "18", None),
+    (ExpectedPointsLeague.NFL, "22", "Super Bowl"),
+])
+def test_pick_and_result_rounds_come_from_saved_season_not_kickoff_year(monkeypatch, league, week, expected):
+    pick = dict(pick_row(), week=week, year_week=f"2026_{week}", date_time="2027-01-15-20:00")
+    result = dict(pick, home_score=27, away_score=20, true_spread=-7., true_total=47.,
+                  spread_win=1, total_win=1, correct_spread_play="A", correct_total_play="over")
+    monkeypatch.setattr(expected_points_api, "get_expected_points_picks", lambda *_a, **_k: [pick])
+    monkeypatch.setattr(expected_points_api, "get_expected_points_results", lambda *_a, **_k: [result])
+    routers = expected_points_api.build_expected_points_routers(league)
+    app = FastAPI()
+    app.include_router(routers.picks)
+    app.include_router(routers.results)
+    client = TestClient(app)
+    current = client.get(f"/{league.value}-picks").json()[0]
+    graded = client.get(f"/{league.value}-pick-results").json()["games"][0]
+    assert current["playoff_round"] == graded["playoff_round"] == expected
+    assert current["year_week"] == graded["year_week"] == pick["year_week"]

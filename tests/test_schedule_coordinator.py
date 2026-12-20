@@ -545,7 +545,7 @@ def test_nfl_schedule_fetch_is_fresh_bounded_and_restores_config(monkeypatch, fa
         if fail:
             raise RuntimeError('feed unavailable')
         return SimpleNamespace(to_dicts=lambda: [{
-            'game_id': '2026_1_A_B', 'season': 2026, 'week': 1, 'gameday': '2026-09-06', 'gametime': '13:00',
+            'game_id': '2026_1_A_B', 'home_team': 'A', 'away_team': 'B', 'game_type': 'REG', 'season': 2026, 'week': 1, 'gameday': '2026-09-06', 'gametime': '13:00',
             'home_score': None, 'away_score': None,
         }])
     monkeypatch.setattr(nfl, 'load_schedules', load)

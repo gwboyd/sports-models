@@ -28,7 +28,7 @@ The repository root also provides these launch commands.
 | Route | What the reader sees |
 | --- | --- |
 | `/models/nfl`, `/models/cfb` | Favorites, spread and total Locks, then all games in kickoff order |
-| `/models/{league}/results` | Weekly, season and all-time records for spread and total picks, including Locks |
+| `/models/{league}/results` | Weekly, playoff round, season and all-time records for spread and total picks, including Locks |
 | `/models/{league}/how-it-works` | The league's complete model explanation |
 | `/models/nfl/insights` | Power rankings and offensive and defensive EPA charts |
 | `/models/nba?bankroll=500` | First-basket pick history, newest dates first and grouped by sportsbook within each date, with sortable columns and suggested stakes |
@@ -36,7 +36,7 @@ The repository root also provides these launch commands.
 The league tabs expose NFL and CFB. NBA is accessible by its direct URL. The site root opens NFL games and the legacy `/models/info` route redirects to the NFL methodology.
 
 - **Current games.** The server fetches picks and supplemental `?latest=true` grades in parallel. It filters grades by `(year_week, game_id)` before sending the matching rows to the dashboard. A missing slate displays an empty state. A failed grades request still allows picks to render. The results pages surface non-404 upstream failures. **Try Again** re-fetches the failed server route at the same URL.
-- **Results.** The results routes aggregate the history on the server and send weekly, season, and all-time records to the browser. The season filter uses `?season=` and supports reload, Back, and Forward. Unknown values select the latest available season. Records use wins–losses–pushes. Win rate excludes pushes and displays `N/A` when there are no decisions.
+- **Results.** The results routes aggregate the history on the server and send weekly, season, and all-time records to the browser. The season filter uses `?season=`. Unknown values select the latest available season. Add `phase=regular` or `phase=playoffs` to filter by competition stage. Both filters support reload, Back and Forward. Use the nullable `playoff_round` returned by the API for the current header, round names and phase grouping. Recompute filtered win rates from the summed decisions across matching weeks. Records use wins–losses–pushes. Win rate excludes pushes and displays `N/A` when there are no decisions.
 - **Times and caching.** Football kickoffs arrive as `America/New_York` wall time in `YYYY-MM-DD-HH:MM`; model update times identify instants. The hydrated UI uses the device timezone for both and includes the timezone abbreviation on updates. Server data requests have a 20-second deadline, reduced to five seconds for supplemental grades. Development uses uncached fetches. Production requests the latest data at five-minute revalidation intervals.
 - **NBA stakes.** The bankroll input keeps decimal precision in the URL and preserves other query parameters. Invalid or negative amounts size bets using a zero bankroll. The [NBA archive](../archive/nba/README.md) describes the historical training notebook.
 

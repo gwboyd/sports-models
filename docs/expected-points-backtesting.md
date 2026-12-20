@@ -88,7 +88,7 @@ source snapshots.
   between the final training kickoff and first validation kickoff, keeping every game together. Opponent ratings
   and smoothed efficiency observations respect the same availability lag at their snapshot, even at zero
   correction strength. CFB completion status additionally excludes unfinished results and statistics.
-- **Scores.** Both 2.2 recipes predict actual points directly with ridge regression. The latest roughly 20% of
+- **Scores.** Both football recipes predict actual points directly with ridge regression. The latest roughly 20% of
   games form the outer score holdout. A single inner chronological split selects ridge penalty and the
   team-feature group’s relative shrinkage. Imputation, missingness indicators, scaling, and categorical encoding
   fit inside each training partition. `include_sportsbook_features=False` refits without sportsbook score inputs.
@@ -98,13 +98,13 @@ source snapshots.
   distributions. An untouched confidence-health tail assesses heads fitted on earlier holdout forecasts, with Lock
   selection reset for each season/week. The final score estimator refits on all eligible completed games. Legacy
   configurations retain static holdouts and chronological classifier tuning.
-- **Locks.** For pick-aligned execution edge `e`, the 2.2 resolved-win probability is
+- **Locks.** For pick-aligned execution edge `e`, the resolved-win probability is
   `q = .5 + .1 × sign(e) × F(abs(e))`, where `F` is the empirical absolute-error CDF. Trust 0.2 shrinks the
   symmetric residual estimate 80% toward 50%. A ready head gives 50% at zero edge. Projected-total ties choose
   Over, against consensus before shopping a CFB quote. Actual pushes stay pushes. Predictions and expected units
   keep their estimated values even when the weekly minimum admits a below-break-even pick.
 
-The shared selector ranks supported, ready spread and total selections with nonnegative execution edge by resolved
+In the regular season, the shared selector ranks supported, ready spread and total selections with nonnegative execution edge by resolved
 probability, then expected units, edge and stable game keys. The minimum bypasses only the probability and
 positive-expected-value floors. Started selections count toward both minimum and capacity, including when absent
 from a refreshed slate. Each league configures `minimum_weekly_locks`, `maximum_weekly_locks`, and
@@ -113,6 +113,47 @@ default to zero, retaining expected-units ranking and probability/value eligibil
 [NFL](../src/sports/football/nfl/expected_points/README.md) and
 [CFB](../src/sports/football/cfb/expected_points/README.md) guides for inputs, coverage, and current league
 settings.
+
+## Playoff evaluation
+
+Run the regular `make backtest-expected-points LEAGUE=...` comparison first for release evidence. Its default
+notebook context is week one. NFL includes regular games and playoffs, so compare regular-season outputs
+separately as well. CFB uses a regular-season frame. A CFP frame adds games and changes team history.
+Never compare it directly against a regular-only frame or silently discard the additional games.
+
+The separate [playoff study](../scripts/experiment_football_playoffs.py) uses fixed playoff targets. The
+following example ends in the 2025 season. Start from an unused study path, keep the repository and recipe
+fixed, and record the design, exact source and commands as described [below](#manually-written-study-and-report-files).
+Week 22 requests a postseason frame, including earlier rounds. To run just one league, run its two commands.
+
+```sh
+study=.backtests/expected_points/experiments/$(date +%Y%m%dT%H%M%S)-playoffs
+.venv/bin/python scripts/backtest_expected_points.py prepare-frame --league cfb \
+  --current-year 2025 --current-week 22 --through-season 2025 --output-dir "$study/playoffs-cfb"
+.venv/bin/python scripts/experiment_football_playoffs.py --league cfb \
+  --frame "$study/playoffs-cfb/frame.parquet" --seasons 2019 2021 2022 2023 2024 2025 \
+  --output "$study/study-cfb"
+.venv/bin/python scripts/backtest_expected_points.py prepare-frame --league nfl \
+  --current-year 2025 --current-week 22 --through-season 2025 --output-dir "$study/playoffs-nfl"
+.venv/bin/python scripts/experiment_football_playoffs.py --league nfl \
+  --frame "$study/playoffs-nfl/frame.parquet" --seasons 2017 2018 2019 2020 2021 2022 2023 2024 2025 \
+  --output "$study/study-nfl"
+```
+
+Each variant refits at the first kickoff of each round using the shared chronological fitter and the same
+available lines. The control (`regular-labels`) removes playoff score labels from both fitting stages while
+keeping team form fixed. The pooled model uses earlier available playoff outcomes too. The context variant
+adds round, site, rest difference and a bye proxy. NFL already uses rest. CFB rest and bye proxies see only
+earlier games in the eligible frame. Treat these as retrospective comparisons on the same games. The context
+variant is research only.
+
+Inspect `design.json` for observed coverage, each variant's `configurations.json` and `report.md`, and the two
+paired comparisons for season sensitivity and season-week intervals. Check scheduled matchups and missing
+markets separately. Predictions carry the count of earlier eligible playoff labels and two
+`minimum_three_*_lock` columns for the same picks under the regular-season minimum. The actual playoff rule
+sets the minimum to zero, requires at least 52.5% probability and positive expected units, then ranks by expected
+units. Existing readiness, provider support, caps and CFB extra thresholds still apply. A round with no Locks
+has no Lock win rate. The same rule applies in live selection, health evaluation and Lock replay.
 
 ## Read results in Python or a notebook
 

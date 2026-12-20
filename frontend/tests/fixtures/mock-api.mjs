@@ -25,9 +25,9 @@ const pick = {
 
 const results = {
   data: {
-    predicted_games: 2, spread_wins: 2, spread_losses: 0, spread_pushes: 0, spread_win_pct: 100,
+    predicted_games: 4, spread_wins: 3, spread_losses: 1, spread_pushes: 0, spread_win_pct: 75,
     spread_lock_predictions: 1, spread_lock_wins: 1, spread_lock_losses: 0, spread_lock_pushes: 0, spread_lock_win_pct: 100,
-    total_wins: 0, total_losses: 2, total_pushes: 0, total_win_pct: 0,
+    total_wins: 1, total_losses: 3, total_pushes: 0, total_win_pct: 25,
     total_lock_predictions: 1, total_lock_wins: 0, total_lock_losses: 1, total_lock_pushes: 0, total_lock_win_pct: 0,
   },
   games: [{
@@ -64,11 +64,27 @@ const regularResult = {
 };
 
 results.games.push(regularResult);
+results.games.push({
+  ...regularResult,
+  season: 2023, year_week: "2023_1", game_id: "older-regular-game", date_time: "2023-09-10-16:00",
+});
+results.games.push({
+  ...regularResult,
+  week: "22", year_week: "2024_22", game_id: "super-bowl", playoff_round: "Super Bowl",
+  date_time: "2025-02-09-18:30", spread_win: 0, total_win: 1,
+  correct_spread_play: regularPick.away_team, correct_total_play: "Over",
+  home_score: 24, away_score: 30, true_spread: 6, true_total: 54,
+});
 
 const cfbPick = {
   ...pick,
   season: 2026,
-  year_week: "2026_1",
+  week: "22",
+  year_week: "2026_22",
+  date_time: "2027-01-25-19:30",
+  playoff_round: "CFP National Championship",
+  spread_lock: 0,
+  total_lock: 0,
   game_id: "cfb-test-game",
   home_conference: "SEC",
   away_conference: "Big Ten",

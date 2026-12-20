@@ -1,10 +1,16 @@
 # CFB Expected Points Model
 
-This page describes the **2.2 methodology**. Each saved pick keeps the model version that produced it, so historical results can include earlier versions.
+This page describes the **3.0 methodology**. Each saved pick keeps the model version that produced it, so historical results can include earlier versions.
 
 The model predicts **how many points each college football team should score in a matchup**. Those expected scores produce a projected spread and total, which are compared with sportsbook lines to select a side and an Over or Under. Separate probability models estimate how likely each displayed pick is to hit.
 
 College football teams face very different schedules. The model accounts for opponent strength, combines several measures of offensive and defensive efficiency, and trains on games beginning in **2018**. The **2020 COVID season is excluded** from training and team-strength calculations. Efficiency history begins in 2017 to give the earliest training games background information.
+
+## Which games count
+
+Regular-season forecasts use regular-season history. For the College Football Playoff (CFP), the model pools eligible regular-season games with earlier CFP games. That gives it a larger training sample than playoff games alone. The 2020 exclusion still applies. **Other bowl games are excluded** from training, Elo ratings, efficiency history and predictions.
+
+A bowl counts only when the schedule identifies it as a CFP round between two FBS teams. The first round, quarterfinals, semifinals and national championship each get a separate forecast. Earlier four-team brackets have only semifinals and a title game. January games belong to the season that started the previous fall.
 
 ## From expected scores to picks
 
@@ -12,7 +18,7 @@ Suppose the model projects a team to win by seven points and the market spread i
 
 The model uses the median of available eligible sportsbook lines as its market reference. It chooses a direction against that consensus, then looks for a favorable execution line within the largest group of providers whose quotes are within two points of one another. This limits the influence of an isolated outlier quote. If the projected total exactly equals consensus, the direction is Over and normal line shopping follows. An execution line equal to the projection has zero model edge and, when the probability model is ready, 50% resolved-win probability; a more favorable execution quote can create a real edge. A final score exactly on the displayed line still grades as a push.
 
-A game must include at least one FBS team and have an eligible sportsbook spread and total to receive a prediction. FBS–FCS games can qualify. Nonpositive totals are invalid. A market with only one supporting provider can appear as a pick but cannot qualify as a Lock; Locks require corroborating quotes from at least two providers. If the supported quote cluster lies on the unfavorable side of the model projection, the consensus-selected pick remains visible but its negative execution edge prevents it from becoming a Lock.
+A game must include at least one FBS team and have an eligible sportsbook spread and total to receive a prediction. Regular-season FBS–FCS games can qualify. Nonpositive totals are invalid. A market with only one supporting provider can appear as a pick but cannot qualify as a Lock; Locks require corroborating quotes from at least two providers. If the supported quote cluster lies on the unfavorable side of the model projection, the consensus-selected pick remains visible but its negative execution edge prevents it from becoming a Lock.
 
 ## Team efficiency and matchup context
 
@@ -74,13 +80,17 @@ The probability layer uses chronological forecasts for games that were outside t
 
 Let `e` be the model's advantage in the selected pick's direction at the displayed execution line, and `F(|e|)` the fraction of earlier absolute prediction errors smaller than that advantage. The estimated resolved-bet win probability is `q = 0.5 + 0.1 × sign(e) × F(|e|)`. A positive advantage increases confidence; an adverse execution quote lowers it below 50% and cannot qualify as a Lock. The estimate is shrunk 80% toward 50%, using the same conservative probability rule as NFL. This assumes a symmetric error distribution that remains relevant to the next matchup. It is an approximation, not proof of perfect calibration. Fewer than 100 resolved examples or fewer than 25 wins or losses triggers a shrunken historical-rate fallback with no Locks.
 
-The first three supported selections do not need to clear a probability or positive-profit floor. Their estimated probabilities are unchanged, so a Lock can have negative estimated value. At assumed -110 pricing, a one-unit win earns about 0.909 units and a loss costs one unit. With estimated push probability `s`, expected profit is `(1-s) × [0.909 × q - (1-q)]`. Push estimates use earlier integer-line outcomes. Actual sportsbook prices may differ and can change the value of a bet. The probability refers to the displayed betting pick, not whether a team wins outright.
+At assumed −110 pricing, a one-unit win earns about 0.909 units and a loss costs one unit. With estimated push probability `s`, expected profit is `(1-s) × [0.909 × q - (1-q)]`. Push estimates use earlier integer-line outcomes. Actual prices can change the value of a pick. The probability applies to the displayed spread or total. A team's chance to win the game outright is a different question.
 
-The score-error method applies to both spreads and totals. Candidates are ranked together by estimated resolved-win probability, with expected profit, edge and stable game keys breaking ties. College football selects the top three supported opportunities each week, then adds other picks at or above 57% estimated win probability, up to ten total Locks. Neither market has a separate allocation. At least two corroborating real sportsbook quotes are required. Fewer than three can be selected when there are too few supported opportunities or insufficient confidence-training history. A slate with one game has at most two markets. Confidence is never raised to fill the minimum. Preserved picks near kickoff retain their original version and Lock status and count toward capacity, including when they are absent from refreshed predictions.
+**Regular season.** The model ranks supported spread and total picks together by estimated win probability, breaking ties by expected profit, edge and stable game identifiers. It targets three Locks across both markets. Those three can fall below estimated break-even. The model keeps the original probabilities and can select fewer when support or training history is insufficient. Additional Locks require at least 57% estimated win probability, with a cap of ten combined. Each market needs two corroborating sportsbook quotes.
 
-A **Lock** identifies a ranked weekly selection, not a guarantee. Historical comparisons guided these rules, but repeated experimentation and limited samples mean future profitability is not established.
+**Playoffs.** There is no minimum. A pick needs at least **52.5%** estimated win probability on decisions excluding pushes, positive estimated profit at −110 and the usual model and quote support. Qualifying picks rank by estimated profit. The 57% threshold after three and the ten-Lock cap still apply. A championship game offers only two markets, and both can miss the cutoff.
+
+A saved Lock under kickoff protection keeps its original version and counts toward the limit even if that game leaves the next refresh. A Lock can lose.
 
 ## Prediction updates and results
+
+A playoff forecast waits for confirmed opponents and available lines. If a matchup is missing when the round first appears, it can join a later refresh before kickoff. Check [playoff results](/models/cfb/results?season=all&phase=playoffs) to see graded picks by round.
 
 During the active season, scheduled refreshes run daily at 5:00 AM Eastern. On game days, additional refreshes occur one hour before the first game in each occupied kickoff window: before 2:00 PM, 2:00–6:59 PM, and 7:00 PM or later, all Eastern. Offseason refreshes run weekly once a future slate is available.
 
@@ -90,7 +100,7 @@ Completed games are graded on the next successful model update. The accompanying
 
 ## Limits of historical evaluation
 
-The current workflow loads regular-season CFB games. Its historical evidence does not cover bowl or playoff games.
+CFP history is small and spans two bracket formats. An entire round may contain only one or two games. A few outcomes can change a round's record sharply, and the model cannot establish a reliable playoff betting edge from that sample.
 
 Walk-forward comparisons recreate weekly decisions using currently available historical feed values. They cannot recover every intraday line, injury update, or later data correction exactly as it appeared at the time. Repeated experiments on the same seasons also create selection risk. Score-error improvements and past winning records support model development, but neither guarantees that the next season will improve or be profitable.
 
@@ -104,4 +114,4 @@ Walk-forward comparisons recreate weekly decisions using currently available his
 
 **Pick win probability:** The estimated chance that the selected spread or total pick hits.
 
-**Lock:** A supported pick selected by the combined weekly probability ranking: the first three, plus additional picks at or above 57%, capped at ten. The label does not establish positive expected value or guarantee a win.
+**Lock** — A highlighted spread or total that meets the selection rules for its week or playoff round. A regular-season Lock can have negative estimated value.

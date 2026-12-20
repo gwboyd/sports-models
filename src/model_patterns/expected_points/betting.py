@@ -141,6 +141,8 @@ def _determine_combined_plays(
     for market in ("spread", "total"):
         part = pd.DataFrame(index=output.index)
         part["row_position"] = range(len(output))
+        if thresholds.league is not None:
+            part["league"] = thresholds.league.value
         part["season"] = output.get("season", 0)
         part["week"] = output.get("week", 0)
         part["game_id"] = output.get("game_id", pd.Series(output.index, index=output.index)).astype(str)

@@ -16,6 +16,7 @@ from src.sports.football.expected_points_schemas import (
     CurrentSlateUpdateRequest,
     ModelUpdateJobResponse,
 )
+from src.model_patterns.expected_points.playoffs import playoff_round
 from src.sports.football.manual_updates import get_manual_update_status, submit_manual_update
 from src.utils.db.sports_models_db import get_expected_points_picks, get_expected_points_results
 
@@ -53,6 +54,10 @@ def build_expected_points_routers(
     update_router = APIRouter()
     pick_response_model = CFBPickResponse if league is ExpectedPointsLeague.CFB else PickResponse
 
+    def with_round(row: dict) -> dict:
+        label = playoff_round(league.value, int(row["season"]), int(row["week"]))
+        return {**row, "playoff_round": label}
+
     @picks_router.get(
         f"/{league.value}-picks",
         response_model=list[pick_response_model],
@@ -66,7 +71,7 @@ def build_expected_points_routers(
             raise HTTPException(status_code=500, detail="Picks are temporarily unavailable") from exc
         if not rows:
             raise HTTPException(status_code=404, detail="No picks found for the latest week.")
-        return [pick_response_model(**row) for row in rows]
+        return [pick_response_model(**with_round(row)) for row in rows]
 
     @results_router.get(
         f"/{league.value}-pick-results",
@@ -89,7 +94,7 @@ def build_expected_points_routers(
             raise HTTPException(status_code=404, detail="No pick results found.")
         return PickResultsResponse(
             data=PickResultsData(**get_result_stats(rows)),
-            games=[GameResult(**row) for row in rows],
+            games=[GameResult(**with_round(row)) for row in rows],
         )
 
     @update_router.post(

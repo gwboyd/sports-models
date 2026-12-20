@@ -31,7 +31,7 @@ def _install_complete_loaders(monkeypatch):
     )
     schedule_frame = _frame(
         data_loader.SCHEDULE_REQUIRED_COLUMNS,
-        {"home_team": "OAK", "away_team": "STL"},
+        {"home_team": "OAK", "away_team": "STL", "game_type": "REG", "location": "Home"},
     )
     team_frame = _frame(
         data_loader.TEAM_REQUIRED_COLUMNS,

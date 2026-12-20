@@ -51,3 +51,54 @@ def test_grading_cannot_write_from_local_or_sam(monkeypatch):
     monkeypatch.setattr(grading, "is_aws_lambda_runtime", lambda: False)
     with pytest.raises(PermissionError, match="deployed"):
         grading.grade_saved_picks(ExpectedPointsLeague.NFL, season=2026, week=1, run_key="plan")
+
+
+def test_cfp_title_grades_in_january_from_original_season_without_lines(monkeypatch):
+    from src.sports.football import schedule_coordinator
+
+    league = ExpectedPointsLeague.CFB
+    now = datetime(2027, 1, 20, 14, tzinfo=timezone.utc)
+    title = {
+        "season": 2026, "week": 1, "seasonType": "postseason",
+        "id": 42, "notes": "College Football Playoff National Championship",
+        "homeTeam": "A", "awayTeam": "B", "homeClassification": "fbs", "awayClassification": "fbs",
+        "completed": True, "homePoints": 28, "awayPoints": 20, "startDate": "2027-01-20T00:30:00Z",
+    }
+
+    class Feed:
+        def __init__(self, key, timeout):
+            assert key == "fixture"
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            pass
+
+        def get_games(self, year, season_type):
+            assert season_type == "both"
+            return [title, dict(title, id=43, notes="Liberty Bowl")] if year == 2026 else []
+
+    def saved_picks(request_league, *, season, week):
+        assert (request_league, season, week) == (league, 2026, 22)
+        return [
+            dict(pick(game_id, date_time="2027-01-19-19:30"), week=22, year_week="2026_22",
+                 model_version="3.0", spread_lock=0, total_lock=0, home_conference="SEC", away_conference=None)
+            for game_id in ("42", "43")
+        ]
+
+    monkeypatch.setenv("CFBD_API_KEY", "fixture")
+    monkeypatch.setenv("CFB_EXPECTED_POINTS_VERSION", "3.1")
+    monkeypatch.setattr(schedule_coordinator, "CFBDClient", Feed)
+    monkeypatch.setattr(grading, "is_aws_lambda_runtime", lambda: True)
+    monkeypatch.setattr(grading, "get_expected_points_picks", saved_picks)
+    monkeypatch.setattr(grading, "get_expected_points_results", lambda *args, **kwargs: [])
+    writes = []
+    monkeypatch.setattr(grading, "write_expected_points_run", lambda *args, **kwargs: writes.append(args))
+    result = grading.grade_saved_picks(league, season=2026, week=22, run_key="title", now=now)
+    assert result["graded_games"] == 1
+    _, picks, update, grades = writes[0]
+    assert not picks and update["year_week"] == "2026_22"
+    assert grades[0]["game_id"] == "42"
+    assert grades[0]["model_version"] == "3.0"
+    assert grades[0]["spread_win"] == grades[0]["total_win"] == 1

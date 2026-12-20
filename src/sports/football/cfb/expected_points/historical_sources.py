@@ -6,6 +6,9 @@ import re
 
 import pandas as pd
 
+from src.model_patterns.expected_points.playoffs import CFP_ROUNDS
+from .playoffs import cfb_model_week
+
 
 # Preserve the established source boundary: 2024 onward comes from CFBD even
 # when the starter pack happens to contain files for those years.
@@ -52,3 +55,31 @@ def combine_historical_frames(csv: pd.DataFrame, api: pd.DataFrame) -> pd.DataFr
     if api.empty:
         return csv.reset_index(drop=True).copy()
     return pd.concat([csv, api], ignore_index=True, sort=False)
+
+
+def select_model_games(games: pd.DataFrame, *, include_playoffs: bool) -> pd.DataFrame:
+    """Filter before Elo and efficiency history, including archive warmup games."""
+    if games.empty:
+        return games.copy()
+    regular = games["season_type"].eq("regular")
+    selected = games.loc[regular].copy()
+    if not selected["week"].between(1, min(CFP_ROUNDS) - 1).all():
+        raise ValueError("Regular CFB week collides with a playoff round")
+    if include_playoffs:
+        postseason = games.loc[games["season_type"].eq("postseason")].copy()
+        postseason["week"] = [cfb_model_week(row) for row in postseason.to_dict("records")]
+        postseason = postseason.dropna(subset=["week"])
+        if not postseason.empty:
+            postseason["week"] = postseason["week"].astype(int)
+            selected = pd.concat([selected, postseason], ignore_index=True)
+    return selected
+
+
+def align_to_schedule(source: pd.DataFrame, games: pd.DataFrame, *, key: str) -> pd.DataFrame:
+    """Use only admitted game IDs, with one consistent week across all CFBD feeds."""
+    if source.empty:
+        return source.copy()
+    weeks = games.set_index("id", verify_integrity=True)["week"]
+    output = source.loc[source[key].isin(weeks.index)].copy()
+    output["week"] = output[key].map(weeks).astype(int)
+    return output

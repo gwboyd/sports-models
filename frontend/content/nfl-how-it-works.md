@@ -1,12 +1,14 @@
 # NFL Expected Points Model
 
-This page describes the **2.2 methodology**. Each saved pick keeps the model version that produced it, so historical results can include earlier versions.
+This page describes the **2.3 methodology**. Each saved pick keeps the model version that produced it, so historical results can include earlier versions.
 
 The model predicts **how many points each NFL team should score in a matchup**. Those expected scores produce a projected final score, spread, and total. The model then compares its forecast with the available market lines to select a side and total for every game.
 
 The score model uses play-by-play and game-level data beginning in 2010. Expected Points Added (EPA), success rate, rest, matchup context, and optional sportsbook information help it learn team scores from earlier games.
 
-After the picks are made, separate spread and total probability models use unseen-game score errors to estimate betting confidence. Locks highlight the top three supported spread and total opportunities combined each week, ranked by estimated win probability. That selection rule can include picks below estimated break-even.
+The model uses NFL regular-season and playoff games together. Earlier playoff scores help train the same model used during the regular season. A new playoff round can draw on the completed round before it once those results are available. Each round starts a new set of predictions, from Wild Card through the Super Bowl. January and February games belong to the season that began the previous fall.
+
+Separate probability models use earlier forecast errors to estimate confidence in the spread and total. The regular season targets three supported Locks a week. Playoff rounds can pass without a Lock.
 
 ## How the score model learns
 
@@ -80,13 +82,17 @@ The probability layer uses chronological forecasts for games that were outside t
 
 Let `e` be the model's advantage in the selected pick's direction at the displayed execution line, and `F(|e|)` the fraction of earlier absolute prediction errors smaller than that advantage. The estimated resolved-bet win probability is `q = 0.5 + 0.1 × sign(e) × F(|e|)`. A positive advantage increases confidence; an adverse execution quote lowers it below 50% and cannot qualify as a Lock. NFL retains an 80% shrinkage toward 50% rather than treating the full error-distribution estimate as certain. This assumes a symmetric error distribution that remains relevant to the next matchup. It is an approximation, not proof of perfect calibration. Fewer than 100 resolved examples or fewer than 25 wins or losses triggers a shrunken historical-rate fallback with no Locks.
 
-The first three supported selections do not need to clear a probability or positive-profit floor. Their estimated probabilities are unchanged, so a Lock can have negative estimated value. At assumed -110 pricing, a one-unit win earns about 0.909 units and a loss costs one unit. With estimated push probability `s`, expected profit is `(1-s) × [0.909 × q - (1-q)]`. Push estimates use earlier integer-line outcomes. Actual sportsbook prices may differ and can change the value of a bet. The probability refers to the displayed betting pick, not whether a team wins outright.
+At assumed −110 pricing, a one-unit win earns about 0.909 units and a loss costs one unit. With estimated push probability `s`, expected profit is `(1-s) × [0.909 × q - (1-q)]`. Push estimates use earlier integer-line outcomes. Actual prices can change the value of a pick. The probability applies to the displayed spread or total. A team's chance to win the game outright is a different question.
 
-Spread and total candidates are ranked together by estimated resolved-win probability, with expected profit, edge and stable game keys breaking ties. NFL selects the top three supported opportunities each week and does not add extras. Neither market has a separate allocation. Fewer than three can be selected when the slate has fewer supported opportunities or the probability models lack sufficient training history; a one-game championship slate has at most two markets. Confidence is never raised to fill the minimum. Preserved picks near kickoff retain their original version and Lock status and count toward capacity, including when they are absent from refreshed predictions.
+**Regular season.** The model ranks supported spread and total picks together by estimated win probability, breaking ties by expected profit, edge and stable game identifiers. It targets three Locks across both markets. Those three can fall below estimated break-even. The model keeps the original probabilities and can select fewer when support or training history is insufficient. NFL has a three-Lock cap.
 
-A **Lock** identifies a ranked weekly selection, not a guarantee. Historical comparisons guided these rules, but repeated experimentation and limited samples mean future profitability is not established.
+**Playoffs.** There is no minimum. A pick needs at least **52.5%** estimated win probability on decisions excluding pushes, positive estimated profit at −110 and the usual model and quote support. Qualifying picks rank by estimated profit. The three-Lock cap still applies. A championship game offers only two markets, and both can miss the cutoff.
+
+A saved Lock under kickoff protection keeps its original version and counts toward the limit even if that game leaves the next refresh. A Lock can lose.
 
 ## Prediction updates and results
+
+A playoff forecast waits for confirmed opponents and available lines. If a matchup is missing when the round first appears, it can join a later refresh before kickoff. Check [playoff results](/models/nfl/results?season=all&phase=playoffs) to see graded picks by round.
 
 During the active season, predictions refresh at 5:00 AM Eastern each day. On game days, additional refreshes run one hour before the first game in each occupied kickoff window: before 2:00 PM, 2:00–6:59 PM, and 7:00 PM or later, all Eastern. Offseason refreshes run weekly once a future slate is available. Times on the site use your device's timezone.
 
@@ -109,6 +115,8 @@ Each team's simulated win percentage is the average of its win probabilities acr
 
 ## Limits of historical evaluation
 
+There are far fewer playoff games than regular-season games. A few outcomes can move the playoff record sharply. The model uses its usual team and rest inputs. It has no separate adjustment for playoff round, a first-round bye or the Super Bowl venue.
+
 Walk-forward comparisons recreate weekly decisions using currently available historical feed values. They cannot recover every intraday line, injury update, or later data correction exactly as it appeared at the time. Repeated experiments on the same seasons also create selection risk. Score-error improvements and past winning records support model development, but neither guarantees that the next season will improve or be profitable.
 
 ## Glossary
@@ -119,4 +127,4 @@ Walk-forward comparisons recreate weekly decisions using currently available his
 
 **Pick win probability:** The model's estimated chance that the displayed spread or total pick is correct.
 
-**Lock:** One of the top three supported spread or total picks in the combined weekly probability ranking. The label does not establish positive expected value or guarantee a win.
+**Lock** — A highlighted spread or total that meets the selection rules for its week or playoff round. A regular-season Lock can have negative estimated value.

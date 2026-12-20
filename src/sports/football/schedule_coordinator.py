@@ -20,6 +20,10 @@ from src.model_patterns.expected_points.types import ExpectedPointsLeague
 from src.model_patterns.expected_points.versioning import ModelKey
 from src.model_patterns.expected_points.write_policy import is_aws_lambda_runtime
 from src.sports.football.cfb.expected_points.cfbd_client import CFBDClient
+from src.sports.football.cfb.expected_points.playoffs import cfb_model_week
+from src.model_patterns.expected_points.playoffs import (
+    confirmed_matchup, nfl_playoff_start, playoff_round, validate_nfl_week,
+)
 from src.sports.football.update_timing import DELIVERY_EXPIRY, STALE_CLAIM_AGE
 from src.utils.db.sports_models_db import (
     expire_scheduled_model_update,
@@ -39,6 +43,8 @@ TRAINING_JOB = "expected_points_update"
 EASTERN = ZoneInfo("America/New_York")
 UTC = ZoneInfo("UTC")
 ACTIVE_HORIZON = timedelta(days=4)
+PLAYOFF_HORIZON = timedelta(days=21)
+BRACKET_WAIT = timedelta(days=14)
 PREGAME_LEAD = timedelta(hours=1)
 ROLLOVER_TIME = time(hour=5)
 DAILY_UPDATE_TIME = time(hour=5)
@@ -199,6 +205,31 @@ def scheduler_configuration() -> dict[str, str]:
     return {name: str(value) for name, value in values.items()}
 
 
+def _horizon(game: ScheduledGame) -> timedelta:
+    if playoff_round(game.league.value, game.season, game.week):
+        return PLAYOFF_HORIZON
+    return ACTIVE_HORIZON
+
+
+def _awaiting_playoff_matchups(
+    league: ExpectedPointsLeague, games: Sequence[ScheduledGame], now: datetime,
+) -> bool:
+    """A bracket can be empty between rounds, even with next season already posted."""
+    latest = max(
+        (game for game in games if game.league is league and game.kickoff <= now),
+        key=lambda game: game.kickoff, default=None,
+    )
+    if latest is None or now - latest.kickoff >= BRACKET_WAIT:
+        return False
+    first = nfl_playoff_start(latest.season) if league is ExpectedPointsLeague.NFL else 19
+    # CFB's final regular game has fallen in week 15 or 16 since 2018.
+    earliest_final_week = first - 1 if league is ExpectedPointsLeague.NFL else 15
+    return earliest_final_week <= latest.week < first + 3 and not any(
+        game.league is league and game.season == latest.season and game.kickoff > now
+        for game in games
+    )
+
+
 def select_plannable_week(
     league: ExpectedPointsLeague,
     *,
@@ -226,7 +257,7 @@ def select_plannable_week(
             )
             cadence = (
                 "offseason"
-                if first_kickoff - compare_time.astimezone(UTC) > ACTIVE_HORIZON
+                if first_kickoff - compare_time.astimezone(UTC) > _horizon(active_games[0])
                 else "active"
             )
             return PlannableWeek(tuple(active_games), cadence=cadence)
@@ -237,11 +268,13 @@ def select_plannable_week(
             if next_week is not None:
                 return PlannableWeek(tuple(next_week))
 
+    if _awaiting_playoff_matchups(league, relevant, compare_time):
+        return None
     next_week = _next_future_week(relevant, compare_time)
     if next_week is None:
         return None
     first_kickoff = min(game.kickoff.astimezone(UTC) for game in next_week)
-    if first_kickoff - compare_time.astimezone(UTC) > ACTIVE_HORIZON:
+    if first_kickoff - compare_time.astimezone(UTC) > _horizon(next_week[0]):
         return PlannableWeek(tuple(next_week), cadence="offseason")
     return PlannableWeek(tuple(next_week), cadence="active")
 
@@ -634,16 +667,14 @@ def next_coordinator_check(
     compare_time = _aware(now).astimezone(UTC)
     active = compare_time + timedelta(hours=6)
     weekly = compare_time + timedelta(days=7)
-    future = sorted(
-        game.kickoff.astimezone(UTC)
-        for game in games
-        if game.league is league
-        and not game.completed
-        and game.kickoff.astimezone(UTC) > compare_time
+    if _awaiting_playoff_matchups(league, games, compare_time):
+        return active
+    horizon_entry = min(
+        (game.kickoff.astimezone(UTC) - _horizon(game)
+         for game in games
+         if game.league is league and not game.completed and game.kickoff > compare_time),
+        default=weekly,
     )
-    if not future:
-        return weekly
-    horizon_entry = future[0] - ACTIVE_HORIZON
     if horizon_entry > compare_time:
         return min(weekly, horizon_entry)
     return active
@@ -681,6 +712,9 @@ def _load_nfl_schedule(now: datetime, *, timeout: int = 30) -> list[ScheduledGam
     games: list[ScheduledGame] = []
     for row in rows:
         try:
+            validate_nfl_week(int(row["season"]), int(row["week"]), row["game_type"])
+            if not confirmed_matchup(row.get("home_team"), row.get("away_team")):
+                continue
             kickoff = _nfl_kickoff(row.get("gameday"), row.get("gametime"))
             home_score = _optional_int(row.get("home_score"))
             away_score = _optional_int(row.get("away_score"))
@@ -709,20 +743,23 @@ def _load_cfb_schedule(now: datetime, *, timeout: int = 30) -> list[ScheduledGam
     game_rows: list[dict[str, Any]] = []
     with CFBDClient(api_key, timeout=timeout) as client:
         for year in years:
-            game_rows.extend(client.get_games(year=year, season_type="regular"))
+            game_rows.extend(client.get_games(year=year, season_type="both"))
 
     games: list[ScheduledGame] = []
     for row in game_rows:
         if not _cfb_game_is_relevant(row):
             continue
         try:
+            week = cfb_model_week(row)
+            if week is None:
+                continue
             home_score = _optional_int(row.get("homePoints", row.get("home_points")))
             away_score = _optional_int(row.get("awayPoints", row.get("away_points")))
             games.append(
                 ScheduledGame(
                     league=ExpectedPointsLeague.CFB,
                     season=int(row["season"]),
-                    week=int(row["week"]),
+                    week=week,
                     kickoff=_parse_iso_datetime(row.get("startDate", row.get("start_date"))),
                     completed=(
                         bool(row.get("completed"))

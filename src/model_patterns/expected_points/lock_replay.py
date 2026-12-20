@@ -19,6 +19,7 @@ import pandas as pd
 from sklearn.metrics import brier_score_loss, log_loss, roc_auc_score
 
 from src.sports.football.kickoff import parse_eastern_kickoffs
+from .playoffs import nfl_playoff_start
 
 from .backtest_artifacts import _jsonable, load_backtest_run
 from .backtesting import BacktestRun, frame_fingerprint
@@ -41,7 +42,7 @@ from .lock_policy import (
 from .types import ExpectedPointsLeague
 
 
-LOCK_REPLAY_PROTOCOL_VERSION = "2"
+LOCK_REPLAY_PROTOCOL_VERSION = "3"
 
 REQUIRED_SOURCE_COLUMNS = {
     "season", "week", "game_id", "date_time", "backtest_cutoff",
@@ -150,6 +151,7 @@ def build_lock_market_frame(
     output = pd.DataFrame(index=frame.index)
     for column in ("season", "week", "game_id", "home_team", "away_team"):
         output[column] = frame[column]
+    output["league"] = league.value
     output["market"] = market
     output["kickoff"] = parse_eastern_kickoffs(frame["date_time"])
     output["cutoff"] = (
@@ -553,11 +555,11 @@ def screen_lock_cadence(
                     str(season): summarize_lock_variant(group, replay)
                     for season, group in decisions.groupby("season")
                 }
-                # Existing weekly source uses NFL weeks 1–18; CFB ordinary slates
-                # 1–14, with conference titles/Army-Navy/bowls disclosed separately.
-                regular = decisions.loc[pd.to_numeric(decisions["week"]).between(
-                    1, 18 if source.run.league is ExpectedPointsLeague.NFL else 14
-                )]
+                # Keep the existing ordinary CFB cadence window. NFL Wild Card
+                # was week 18 before the schedule expanded in 2021.
+                last_week = (decisions["season"].astype(int).map(nfl_playoff_start) - 1
+                             if source.run.league is ExpectedPointsLeague.NFL else 14)
+                regular = decisions.loc[pd.to_numeric(decisions["week"]).between(1, last_week)]
                 cadence = lock_profit_metrics(regular, american_odds=policy.american_odds)
                 record = {
                     "name": name, "variant": asdict(variant), "mode": mode,
