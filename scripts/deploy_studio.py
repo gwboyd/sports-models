@@ -34,6 +34,14 @@ def stage(path: Path, sha: str) -> None:
     check_checkout(path, sha)
 
 
+def check_owner(shadow: bool) -> None:
+    owner = training_owner()
+    if shadow and owner != "aws":
+        raise PermissionError("Cannot select shadow mode after Studio takes ownership")
+    if not shadow and owner != "studio":
+        raise PermissionError("Retire AWS training before deploying a publishing worker")
+
+
 def deploy(home: Path, *, shadow: bool) -> None:
     os.umask(0o077)
     releases._ensure_clean_tree()
@@ -44,8 +52,7 @@ def deploy(home: Path, *, shadow: bool) -> None:
     mode = "shadow" if shadow else "publish"
     if shadow and any(item["action"] != "keep" for item in serialized):
         raise RuntimeError("Shadow the currently registered recipes before promoting changes")
-    if not shadow and training_owner() != "studio":
-        raise PermissionError("Retire AWS training before deploying a publishing worker")
+    check_owner(shadow)
     releases.review_source_changes(choices, registry, input_fn=input)
     versions = {item["model_key"]: item["proposed_version"] for item in serialized}
     print(f"Studio {mode} · {sha} · {versions}")
@@ -77,6 +84,8 @@ def deploy(home: Path, *, shadow: bool) -> None:
             select_studio_release(sha)
         else:
             releases.verify_registered_releases(sha, serialized)
+            # Ownership may have changed while staging the environment.
+            check_owner(shadow)
         link = home / "next"
         link.unlink(missing_ok=True)
         link.symlink_to(path, target_is_directory=True)

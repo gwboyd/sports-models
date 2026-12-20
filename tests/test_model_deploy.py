@@ -891,3 +891,24 @@ def test_aws_deploy_after_cutover_keeps_training_disabled(monkeypatch):
     assert deploy_models._aws_training_state([{"action": "keep"}]) == "DISABLED"
     with pytest.raises(RuntimeError, match="studio-deploy"):
         deploy_models._aws_training_state([{"action": "minor"}])
+
+
+@pytest.mark.parametrize("owners", [("studio",), ("aws", "studio")])
+def test_studio_shadow_cannot_replace_live_worker(release_workspace, monkeypatch, tmp_path, owners):
+    from scripts import deploy_studio
+
+    monkeypatch.setattr(deploy_models, "_ensure_clean_tree", lambda: None)
+    monkeypatch.setattr(deploy_models, "_git", lambda *_: "b" * 40)
+    readings = iter(owners)
+    monkeypatch.setattr(deploy_studio, "training_owner", lambda: next(readings))
+    monkeypatch.setattr(deploy_studio, "stage", lambda *a: None)
+    monkeypatch.setattr(deploy_studio, "check_checkout", lambda *a: None)
+    monkeypatch.setattr(deploy_models, "verify_registered_releases", lambda *a: None)
+    monkeypatch.setattr("builtins.input", lambda _: "yes")
+    home = tmp_path / "worker"
+    home.mkdir()
+    (home / "current").symlink_to(tmp_path / "live")
+    with pytest.raises(PermissionError, match="shadow"):
+        deploy_studio.deploy(home, shadow=True)
+    assert (home / "current").resolve() == tmp_path / "live"
+    assert not (home / "selected.json").exists()

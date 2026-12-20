@@ -8,10 +8,13 @@ The backend connects to pooled Postgres using `SUPABASE_DB_URL` and `SUPABASE_SC
 
 Use the [transactional setup SQL](../db/sql/001_create_sports_models_schema.sql) to initialize a fresh database. Supabase supplies the roles named in its privilege revocations. On a fresh, disposable vanilla Postgres instance, first create the missing roles with `CREATE ROLE anon NOLOGIN` and `CREATE ROLE authenticated NOLOGIN`. The script creates the `sports_models` schema. For an existing environment, review the differences and apply only the required statements while model updates are idle. Preserve legacy defaults, pick attribution, and existing history. Confirm schema compatibility before deploying code that uses new fields.
 
+For Studio, also review the [worker role setup and read checks](studio-training.md#database-access-before-shadow-testing) before shadow testing.
+
 | Records | Operational meaning |
 | --- | --- |
 | League-specific picks, results, pick updates and latest views | A saved pick and its result share `(year_week, game_id)`. Refreshes retain started picks, their original version and write time. The database writer commits picks, grades, audit history and the scheduled completion link in one transaction. |
 | `model_releases` | Immutable recipe identity per league and version. Deployment and first publication are distinct. Only publishing a pick from that release sets `first_pick_at`. |
+| `football_training_owner`, `studio_publications` | Host ownership, selected Studio revision and commit receipts. The worker leaves unchanged started picks out of the write batch. |
 | `schedule_coordinator_state`, `scheduled_model_updates` | Next feed check, planned windows, delivery attempts, completion and update-history link. Use `model_key` with `update_id` to find the model-specific history row. |
 | `nba_first_basket_picks` | A batch upload replaces all picks for its supplied dates atomically. Invalid dates, duplicate player/date pairs and non-finite numbers return 422. Reads retain historical dates. |
 

@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 from collections.abc import Iterable
 from datetime import datetime, timedelta, timezone
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from src.model_patterns.expected_points.types import ExpectedPointsLeague
 from src.model_patterns.expected_points.versioning import (
@@ -869,7 +870,9 @@ def studio_receipt(league: ExpectedPointsLeague, publication: StudioPublication)
         return cur.fetchone()
 
 
-def _check_studio_batch(cur, league, picks, update, publication: StudioPublication) -> datetime | None:
+def _check_studio_batch(
+    cur, league, picks: list[dict], update: dict, publication: StudioPublication,
+) -> tuple[datetime | None, list[dict]]:
     """Serialize retries and reject stale deployments and games at publication time."""
     cur.execute(f"select owner, studio_sha from {SCHEMA}.football_training_owner where singleton for update")
     control = cur.fetchone()
@@ -880,23 +883,42 @@ def _check_studio_batch(cur, league, picks, update, publication: StudioPublicati
                 (publication.run_key,))
     receipt = cur.fetchone()
     if receipt:
-        return receipt["write_time"]
+        return receipt["write_time"], []
     cur.execute(f"select version from {SCHEMA}.model_releases where model_key = %s "
                 "order by major_version desc, minor_version desc limit 1", (model_key(league).value,))
     if cur.fetchone()["version"] != update["model_version"]:
         raise PermissionError("Studio recipe has been superseded")
-    if picks:
-        from zoneinfo import ZoneInfo
-        eastern = ZoneInfo("America/New_York")
-        cur.execute(f"select game_id, date_time from {_table(league, 'picks')} "
-                    "where year_week = %s and game_id = any(%s) for update",
-                    (update["year_week"], [str(p["game_id"]) for p in picks]))
-        kickoffs = [p["date_time"] for p in picks] + [row["date_time"] for row in cur.fetchall()]
-        cur.execute("select clock_timestamp() as now")
-        now = cur.fetchone()["now"]
-        if any(datetime.strptime(value, "%Y-%m-%d-%H:%M").replace(tzinfo=eastern) <= now for value in kickoffs):
+    if not picks:
+        return None, []
+
+    # Tracking restores a locked pick's original kickoff when a feed postpones
+    # the game. Only the row locked here can establish that it really is unchanged.
+    columns = [column for column in _pick_columns(league) if column != "write_time"]
+    cur.execute(f"select {', '.join(columns)} from {_table(league, 'picks')} "
+                "where year_week = %s and game_id = any(%s) for update",
+                (update["year_week"], [str(p["game_id"]) for p in picks]))
+    saved = {row["game_id"]: row for row in cur.fetchall()}
+    cur.execute("select clock_timestamp() as now")
+    now = cur.fetchone()["now"]
+    eastern = ZoneInfo("America/New_York")
+
+    def started(row: dict) -> bool:
+        return datetime.strptime(row["date_time"], "%Y-%m-%d-%H:%M").replace(tzinfo=eastern) <= now
+
+    writable = []
+    for pick in picks:
+        if pick["year_week"] != update["year_week"]:
+            raise ValueError("Unexpected pick slate")
+        previous = saved.get(str(pick["game_id"]))
+        if started(pick) or (previous is not None and started(previous)):
+            if previous is not None and all(pick[c] == previous[c] for c in columns):
+                # Keep the original write time and exclude this row from release activation.
+                continue
             raise ValueError("A game started before publication. Rebuild the slate.")
-    return None
+        if pick["model_version"] != update["model_version"]:
+            raise ValueError("Unexpected model version for an upcoming game")
+        writable.append(pick)
+    return None, writable
 
 
 def write_expected_points_run(
@@ -938,7 +960,7 @@ def write_expected_points_run(
     connection = get_connection(database_url=studio.database_url) if studio else get_connection()
     with connection as conn, conn.cursor() as cur:
         if studio:
-            receipt = _check_studio_batch(cur, league, pick_records, update_record, studio)
+            receipt, pick_records = _check_studio_batch(cur, league, pick_records, update_record, studio)
             if receipt is not None:
                 return receipt
         elif is_aws_lambda_runtime():

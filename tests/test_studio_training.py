@@ -108,8 +108,8 @@ def test_shadow_diff_without_publication(tmp_path, monkeypatch):
         worker.execute(key, job, dict(RELEASE, mode="publish"), tmp_path, "unused")
 
 
-@pytest.mark.parametrize("name", ["nfl", "cfb"])
-def test_read_only_export_through_actual_notebook_cells(tmp_path, monkeypatch, name):
+@pytest.mark.parametrize("name,logo_failure", [("nfl", False), ("cfb", False), ("nfl", True)])
+def test_read_only_export_through_actual_notebook_cells(tmp_path, monkeypatch, name, logo_failure):
     """Execute the real parameter, tracking and export cells without network or operational data."""
     for key in ("AWS_LAMBDA_FUNCTION_NAME", "SUPABASE_DB_URL", "EXPECTED_POINTS_RUN_KEY"):
         monkeypatch.delenv(key, raising=False)
@@ -144,6 +144,17 @@ plays = pd.DataFrame([dict(ROW, home_conference=None, away_conference="SEC",
     params = next(c for c in source.cells if "parameters" in c.metadata.get("tags", []))
     tracking = [c for c in source.cells if "write_plan = resolve_expected_points" in c.source
                 or "existing_results_for_run =" in c.source]
+    if logo_failure:
+        monkeypatch.setenv("MPLBACKEND", "Agg")
+        tracking.append(nbformat.v4.new_code_cell("""
+import urllib.request
+def unavailable(*args, **kwargs):
+    raise ConnectionError("synthetic logo outage")
+urllib.request.urlopen = unavailable
+rankings = [{"team": "A", "win_pct": .5}]
+teams = pd.DataFrame([dict(team_abbr="A", team_color="red", team_color2="blue", team_logo_espn="fixture")])
+"""))
+        tracking.append(next(c for c in source.cells if "urllib.request.urlopen(logo_url" in c.source))
     nb = nbformat.v4.new_notebook(cells=[params, nbformat.v4.new_code_cell(setup), *tracking],
                                   metadata=source.metadata)
     synthetic = tmp_path / "fixture.ipynb"
@@ -159,6 +170,25 @@ plays = pd.DataFrame([dict(ROW, home_conference=None, away_conference="SEC",
     assert batch["update"]["picks_df"][0]["game_id"] == "1"
     if name == "cfb":
         assert batch["picks"][0]["away_conference"] == "SEC"
+    if logo_failure:
+        assert result["chart_error"] == "ConnectionError"
+        monkeypatch.setattr(worker, "check_checkout", lambda *a: None)
+        monkeypatch.setattr(worker, "now_utc", lambda: NOW)
+        monkeypatch.setattr(worker, "publish_charts", lambda *a: pytest.fail("incomplete charts"))
+        monkeypatch.setattr(runtime, "execute_expected_points_notebook", lambda *a, **kw: result)
+        monkeypatch.setattr(db, "studio_receipt", lambda *a: None)
+        published = []
+
+        def publish(league, **kwargs):
+            published.extend(kwargs["picks"])
+            return NOW
+
+        monkeypatch.setattr(db, "write_expected_points_run", publish)
+        job = dict(league="nfl", season=2026, week=1, window="daily", due=NOW.isoformat())
+        summary = worker.execute("studio:nfl:2026:1:daily", job, dict(RELEASE, mode="publish"), tmp_path, "test")
+        assert published == batch["picks"]
+        assert summary["published"] == NOW.isoformat()
+        assert summary["chart_error"] == "ConnectionError"
 
 
 def test_reject_unselected_writer_and_recover_receipt(monkeypatch):
@@ -210,3 +240,98 @@ def test_selected_worker_tick_persists_calendar_and_refuses_pending_release(tmp_
     (tmp_path / "deployment.json").touch()
     with pytest.raises(RuntimeError, match="paused"):
         worker.main(tmp_path)
+
+
+AT_PUBLICATION = datetime(2026, 12, 20, 19, tzinfo=timezone.utc)
+PAST = "2026-12-20-13:00"
+FUTURE = "2026-12-22-19:00"
+
+
+def publish_fixture(monkeypatch, saved, picks, league=NFL):
+    from tests.test_expected_points_db import FakeConnection, FakeCursor, update_record
+
+    cursor = FakeCursor()
+
+    @contextmanager
+    def connection(**kwargs):
+        yield FakeConnection(cursor)
+
+    def fetchone():
+        sql = cursor.calls[-1][1]
+        if "football_training_owner" in sql:
+            return {"owner": "studio", "studio_sha": SHA}
+        if "studio_publications" in sql:
+            return None
+        if "clock_timestamp" in sql:
+            return {"now": AT_PUBLICATION}
+        if "order by major_version" in sql:
+            return {"version": "2.3"}
+        return {"id": 42, "write_time": AT_PUBLICATION}
+
+    def fetchall():
+        sql = cursor.calls[-1][1]
+        assert "for update" in sql.lower()
+        return saved
+
+    cursor.fetchone = fetchone
+    cursor.fetchall = fetchall
+    monkeypatch.setattr(db, "get_connection", connection)
+    update = dict(update_record(cursor), source_git_sha=SHA, model_version="2.3", write_time=AT_PUBLICATION)
+    publication = db.StudioPublication(f"studio:{league.value}:2026:1:daily", "fixture")
+    db.write_expected_points_run(league, picks, update, studio=publication)
+    return cursor.calls
+
+
+@pytest.mark.parametrize("version", ["1.0", "2.3"])
+@pytest.mark.parametrize("with_upcoming", [False, True])
+def test_postponed_started_pick_is_not_rewritten(monkeypatch, version, with_upcoming):
+    import pandas as pd
+    from src.model_patterns.expected_points.tracking import prepare_tracking_run, build_pick_records
+    from src.model_patterns.expected_points.types import ExpectedPointsTrackingConfig
+
+    saved = dict(pick(date_time=PAST), week="1", model_version=version, write_time=NOW)
+    feed = [pick(date_time=FUTURE, spread_play="B")]
+    if with_upcoming:
+        feed.append(pick("2", date_time=FUTURE))
+    run = prepare_tracking_run(pd.DataFrame(feed), pd.DataFrame([saved]), "2026_1",
+                               ExpectedPointsTrackingConfig(), now=AT_PUBLICATION, model_version="2.3")
+    batch = build_pick_records(run.picks, AT_PUBLICATION)
+    assert run.locked_game_ids == ["1"]
+    assert batch[0]["date_time"] == PAST and batch[0]["model_version"] == version
+    calls = publish_fixture(monkeypatch, [saved], batch)
+    writes = [row["game_id"] for op, sql, rows in calls if op == "executemany" for row in rows]
+    assert writes == (["2"] if with_upcoming else [])
+    assert any("insert into sports_models.studio_publications" in sql for _, sql, _ in calls)
+    assert any("set first_pick_at" in sql for _, sql, _ in calls) == with_upcoming
+
+
+@pytest.mark.parametrize("saved_time,changes", [
+    (None, {}), (None, {"date_time": "2026-12-20-14:00"}), (PAST, {"spread_lock": 0}),
+    (PAST, {"total_line": 43.5}), (PAST, {"model_version": "1.0"}),
+    (PAST, {"date_time": FUTURE}), (FUTURE, {}), (PAST, {"home_conference": "SEC"}),
+])
+def test_studio_rejects_new_or_changed_pick_if_either_kickoff_has_passed(monkeypatch, saved_time, changes):
+    row = dict(pick(date_time=PAST), week="1", model_version="2.3", home_conference=None, away_conference="ACC")
+    saved = [dict(row, date_time=saved_time)] if saved_time else []
+    with pytest.raises(ValueError, match="started before publication"):
+        publish_fixture(monkeypatch, saved, [dict(row, **changes)], calendar.ExpectedPointsLeague.CFB)
+
+
+def test_studio_rejects_an_old_recipe_on_a_future_pick(monkeypatch):
+    row = dict(pick(date_time=FUTURE), week="1", model_version="1.0")
+    with pytest.raises(ValueError, match="model version"):
+        publish_fixture(monkeypatch, [], [row])
+
+
+@pytest.mark.parametrize("export,source", [(True, "train()"), (False, "# Optional Studio chart\nplot()")])
+def test_chart_exception_policy_does_not_hide_other_failures(monkeypatch, tmp_path, export, source):
+    def fail(*args, parameters, **kwargs):
+        payload = dict(write_time=NOW.isoformat(), week=1, season=2026, client_name="fixture",
+                       picks_num=1, database_updated=False, batch={"picks": [pick()]})
+        Path(parameters["result_path"]).write_text(json.dumps(payload))
+        raise runtime.PapermillExecutionError(1, 1, source, "ConnectionError", "fixture", [])
+
+    monkeypatch.setattr(runtime.pm, "execute_notebook", fail)
+    with pytest.raises(runtime.PapermillExecutionError):
+        runtime.execute_expected_points_notebook(tmp_path / "fixture.ipynb", season=2026, week=1,
+                                                 client_name="fixture", export_batch=export)

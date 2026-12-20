@@ -170,10 +170,12 @@ def execute(key: str, job: dict, release: dict, home: Path, publisher: str | Non
     expected = {**identity, **slate, "year_week": f"{job['season']}_{job['week']}"}
     if any(str(update[k]) != str(v) for k, v in expected.items()):
         raise ValueError("Unexpected update identity")
-    if any(p["year_week"] != expected["year_week"] or str(p["model_version"]) != version
-           for p in batch["picks"]):
+    if any(p["year_week"] != expected["year_week"] for p in batch["picks"]):
         raise ValueError("Unexpected pick slate")
     summary = {"picks": len(batch["picks"]), "grades": len(batch["results"]), "version": version}
+    if not grading and result.get("chart_error"):
+        summary["chart_error"] = result["chart_error"]
+        print(now_utc().isoformat(), key, "chart rendering failed", result["chart_error"])
     if release["mode"] == "shadow":
         comparison = {} if grading else compare_picks(batch["picks"], db.get_expected_points_picks(league, **slate))
         evidence = json.loads(json_dumps({"batch": batch, "comparison": comparison}))
@@ -188,7 +190,7 @@ def execute(key: str, job: dict, release: dict, home: Path, publisher: str | Non
         check_checkout(ROOT, release["sha"])
         stamp = db.write_expected_points_run(league, **batch, studio=db.StudioPublication(key, publisher))
         summary["published"] = stamp.isoformat()
-        if name == "nfl" and not grading:
+        if name == "nfl" and not grading and "chart_error" not in summary:
             # A chart outage must not turn a committed pick batch into a training retry.
             try:
                 publish_charts(result["charts"])
